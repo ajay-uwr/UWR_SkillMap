@@ -7,7 +7,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const safeJson = (s) => { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } };
   const fmt = (ms) => new Date(Number(ms)).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-  const SCREENS = ['s-login', 's-profile', 's-list', 's-intro', 's-exam', 's-done'];
+  const SCREENS = ['s-login', 's-profile', 's-list', 's-intro', 's-exam', 's-done', 's-report'];
   const isObj = (q) => q.type === 'mcq' || q.type === 'checkbox';
   const LEVELS = { easy: 'Beginner', medium: 'Intermediate', hard: 'Advanced' };
 
@@ -51,7 +51,7 @@
   window.examInit = function () {
     if (placeholder(cfg.API_URL) || placeholder(cfg.GOOGLE_CLIENT_ID)) { showLogin('Not configured yet: fill in config.js.'); return; }
     google.accounts.id.initialize({
-      client_id: cfg.GOOGLE_CLIENT_ID, hd: cfg.ALLOWED_DOMAIN,
+      client_id: cfg.GOOGLE_CLIENT_ID,
       callback: (resp) => { token = resp.credential; sessionStorage.setItem('idtoken', token); afterLogin(); }
     });
     google.accounts.id.renderButton($('#gbtn'), { theme: 'outline', size: 'large', text: 'signin_with' });
@@ -63,33 +63,51 @@
     try {
       user = await callAuth('whoami');
       $('#who').textContent = user.name || user.email;
-      if (!user.designation) showProfile(true); else loadList();
+      if (!user.profile_complete) showProfile(true); else loadList();
     } catch (e) { showLogin(e.message); }
   }
 
   // ---------- profile (required once) ----------
+  const whoLabel = (u) => (u.designation || [u.grade ? (/^\d+$/.test(u.grade) ? 'Grade ' + u.grade : u.grade) : '', u.school].filter(Boolean).join(', '));
   function showProfile(first) {
     clearTimeout(listTimer);
+    const student = user.profile_type === 'student';
+    const grades = ['8', '9', '10', '11', '12', 'Other'];
     $('#s-profile').innerHTML = '<div class="login-card"><h1>Your details</h1>' +
-      '<p class="muted">Please confirm who you are. These details identify you on your result.</p>' +
+      '<p class="muted">' + (student ? 'Please tell us who you are. Your name and school appear on your report.' : 'Please confirm who you are. These details identify you on your result.') + '</p>' +
       '<div class="field"><label for="pf-mail">Email</label><input id="pf-mail" disabled></div>' +
       '<div class="field"><label for="pf-name">Full name</label><input id="pf-name" maxlength="80" autocomplete="name"></div>' +
-      '<div class="field"><label for="pf-des">Designation</label><input id="pf-des" maxlength="80" placeholder="For example: Robotics Trainer"></div>' +
+      (student
+        ? '<div class="field"><label for="pf-school">School</label><input id="pf-school" maxlength="100" autocomplete="organization" placeholder="Name of your school"></div>' +
+          '<div class="field"><label for="pf-grade">Grade</label><select id="pf-grade"><option value="">Choose your grade</option>' +
+          grades.map((g) => '<option value="' + g + '">' + (g === 'Other' ? 'Other' : 'Grade ' + g) + '</option>').join('') + '</select></div>'
+        : '<div class="field"><label for="pf-des">Designation</label><input id="pf-des" maxlength="80" placeholder="For example: Robotics Trainer"></div>') +
       '<p id="pf-err" class="error" role="alert" hidden></p>' +
       '<div class="row"><button class="btn primary" id="pf-save">' + (first ? 'Save and continue' : 'Save') + '</button>' +
       '<button class="btn" id="pf-cancel">' + (first ? 'Sign out' : 'Cancel') + '</button></div></div>';
-    $('#pf-mail').value = user.email || ''; $('#pf-name').value = user.name || ''; $('#pf-des').value = user.designation || '';
+    $('#pf-mail').value = user.email || ''; $('#pf-name').value = user.name || '';
+    if (student) { $('#pf-school').value = user.school || ''; $('#pf-grade').value = user.grade || ''; } else $('#pf-des').value = user.designation || '';
     show('s-profile');
     const err = (m) => { const e = $('#pf-err'); e.textContent = m; e.hidden = !m; };
     $('#pf-cancel').onclick = () => { if (first) $('#out').click(); else loadList(); };
     $('#pf-save').onclick = async (ev) => {
-      const name = $('#pf-name').value.trim(), des = $('#pf-des').value.trim();
+      const name = $('#pf-name').value.trim();
       if (name.length < 2) return err('Please enter your full name.');
-      if (des.length < 2) return err('Please enter your designation.');
+      let payload = { name: name };
+      if (student) {
+        const school = $('#pf-school').value.trim(), grade = $('#pf-grade').value;
+        if (school.length < 2) return err('Please enter your school name.');
+        if (!grade) return err('Please choose your grade.');
+        payload.school = school; payload.grade = grade;
+      } else {
+        const des = $('#pf-des').value.trim();
+        if (des.length < 2) return err('Please enter your designation.');
+        payload.designation = des;
+      }
       err(''); ev.target.disabled = true;
       try {
-        const r = await callAuth('saveProfile', { name: name, designation: des });
-        user.name = r.name; user.designation = r.designation;
+        const r = await callAuth('saveProfile', payload);
+        Object.assign(user, r);
         $('#who').textContent = user.name;
         loadList();
       } catch (e) { err(e.message); ev.target.disabled = false; }
@@ -109,10 +127,16 @@
     return res.json();
   }
 
+  const RETRYABLE = ['whoami', 'myAssessments', 'saveProfile', 'getMyReport'];
   async function callAuth(action, payload) {
-    let j;
-    try { j = await post({ action: action, token: token, payload: payload || {} }); }
-    catch (e) { throw new Error('Could not reach the server. Check your connection. If many people are starting at once, wait 10 seconds and try again.'); }
+    let j = null;
+    const tries = RETRYABLE.indexOf(action) >= 0 ? 3 : 1;
+    for (let i = 0; i < tries; i++) {
+      try { j = await post({ action: action, token: token, payload: payload || {} }); } catch (e) { j = null; }
+      if (j && (j.ok || j.code < 500)) break;
+      if (i < tries - 1) await sleep(1200 * (i + 1) + Math.random() * 1000); // many people at once can briefly overload the server
+    }
+    if (!j) throw new Error('Could not reach the server. Check your connection. If many people are starting at once, wait 10 seconds and try again.');
     if (j.ok) return j.data;
     if (j.code === 401) { sessionStorage.removeItem('idtoken'); token = null; showLogin('Your sign-in expired. Please sign in again.'); }
     const err = new Error(j.error || 'Something went wrong.'); err.code = j.code; throw err;
@@ -155,13 +179,17 @@
 
   function drawList() {
     const box = $('#list');
-    if (!list.length) { box.innerHTML = '<div class="panel empty">No assessments have been assigned to you yet.</div>'; return; }
+    if (!list.length) { box.innerHTML = '<div class="panel empty">No assessments are open for you yet.</div>'; return; }
     box.innerHTML = list.map((a, i) => {
       let action = '', note = '';
       if (a.state === 'open') action = '<button class="btn primary" data-i="' + i + '">Start</button>';
       else if (a.state === 'in_progress') { action = '<button class="btn primary" data-i="' + i + '">Resume</button>'; note = '<span class="badge warn">In progress</span>'; }
       else if (a.state === 'upcoming') note = '<span class="badge info">Opens ' + esc(fmt(a.start_time)) + '</span>';
-      else if (a.state === 'completed') note = '<span class="badge ok">Submitted</span> <span class="muted small">Results will be shared after review.</span>';
+      else if (a.state === 'completed') {
+        note = '<span class="badge ok">Submitted</span>';
+        if (a.report_available) action = '<button class="btn primary" data-rep="' + i + '">View my report</button>';
+        else note += ' <span class="muted small">Your result will be shared after review.</span>';
+      }
       else note = '<span class="badge bad">Window closed</span>';
       return '<div class="a-card"><div><h2>' + esc(a.title) + '</h2>' +
         (a.description ? '<p class="muted" style="margin:0 0 .4rem">' + esc(a.description) + '</p>' : '') +
@@ -169,36 +197,42 @@
         '<div style="text-align:right">' + note + (note && action ? '<br>' : '') + action + '</div></div>';
     }).join('');
     box.querySelectorAll('button[data-i]').forEach((b) => (b.onclick = () => openIntro(list[+b.dataset.i])));
+    box.querySelectorAll('button[data-rep]').forEach((b) => (b.onclick = () => openReport(list[+b.dataset.rep])));
   }
 
   // ---------- instructions ----------
   function openIntro(a) {
     const resume = a.state === 'in_progress';
+    const strict = a.proctoring !== 'off';
     const neg = Number(a.negative_marking) > 0 ? 'Wrong single and multiple choice answers lose ' + (Math.round(a.negative_marking * 100) / 100) + ' of the question marks.' : 'There is no negative marking.';
     const viol = a.max_violations > 0
       ? 'If you leave the exam screen more than ' + (a.max_violations - 1) + ' time' + (a.max_violations - 1 === 1 ? '' : 's') + ', the exam is submitted automatically.'
       : 'Every time you leave the exam screen is recorded.';
+    const rules = strict
+      ? ['The exam opens in full screen. Stay in it until you submit.', 'Do not switch tabs or windows. ' + viol, 'Copying, pasting and right-click are disabled.', neg,
+         'The timer runs on the server. Refreshing the page does not pause it. Your answers are saved as you go.', 'Open the exam in only one window or device.']
+      : ['Work on your own and stay on this page until you submit.', neg,
+         'The timer runs on the server. Refreshing the page does not pause it. Your answers are saved as you go.', 'Open the exam in only one window or device.'];
+    const needCode = !!a.needs_code && !resume;
     $('#s-intro').innerHTML = '<div class="intro"><p class="small"><a href="#" id="in-back">Back to assessments</a></p>' +
       '<h1>' + esc(a.title) + '</h1>' +
       '<div class="facts"><div class="fact"><b>' + a.duration_min + ' min</b>Duration</div>' +
       '<div class="fact"><b>' + (a.question_count || '-') + '</b>Questions</div>' +
       '<div class="fact"><b>' + a.section_names.length + '</b>Section' + (a.section_names.length === 1 ? '' : 's') + '</div></div>' +
       (a.instructions ? '<div class="panel"><h3>Instructions</h3><div class="pre">' + esc(a.instructions) + '</div></div>' : '') +
-      '<div class="panel"><h3>Exam rules</h3><ul class="rules">' +
-      '<li>The exam opens in full screen. Stay in it until you submit.</li>' +
-      '<li>Do not switch tabs or windows. ' + esc(viol) + '</li>' +
-      '<li>Copying, pasting and right-click are disabled.</li>' +
-      '<li>' + esc(neg) + '</li>' +
-      '<li>The timer runs on the server. Refreshing the page does not pause it. Your answers are saved as you go.</li>' +
-      '<li>Open the exam in only one window or device.</li></ul>' +
+      '<div class="panel"><h3>Exam rules</h3><ul class="rules">' + rules.map((r) => '<li>' + esc(r) + '</li>').join('') + '</ul>' +
+      (needCode ? '<div class="field" style="max-width:18rem"><label for="in-code">Join code</label><input id="in-code" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Shown in your room"></div>' : '') +
       (resume ? '<p><strong>You have an exam in progress. The clock has been running.</strong></p>'
         : '<label class="check"><input type="checkbox" id="in-agree"> I have read and understood these instructions.</label>') +
       '</div><p id="in-err" class="error" role="alert" hidden></p>' +
       '<button class="btn primary" id="in-go"' + (resume ? '' : ' disabled') + '>' + (resume ? 'Resume exam' : 'Begin exam') + '</button></div>';
     show('s-intro');
     $('#in-back').onclick = (e) => { e.preventDefault(); loadList(); };
-    const ag = $('#in-agree'); if (ag) ag.onchange = () => { $('#in-go').disabled = !ag.checked; };
-    $('#in-go').onclick = (e) => begin(a, e.target);
+    const ag = $('#in-agree'), code = $('#in-code');
+    const sync = () => { $('#in-go').disabled = !resume && !((ag && ag.checked) && (!needCode || code.value.trim().length >= 3)); };
+    if (ag) ag.onchange = sync;
+    if (code) code.oninput = sync;
+    $('#in-go').onclick = (e) => begin(a, e.target, code ? code.value.trim() : '');
   }
 
   async function enterFullscreen() {
@@ -208,15 +242,22 @@
   }
   function exitFullscreen() { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); }
 
-  async function begin(a, btn) {
+  async function begin(a, btn, code) {
     btn.disabled = true; $('#in-err').hidden = true;
-    const fs = await enterFullscreen();
+    const strict = a.proctoring !== 'off';
+    const fs = strict ? await enterFullscreen() : false;
     try {
       const saved = safeJson(sessionStorage.getItem('sess_' + a.id));
-      const v = await callAuth('startAttempt', { assessment_id: a.id, session_id: saved ? saved.s : '' });
+      if (a.state === 'open') {
+        // A whole room pressing Begin together can overload the free server. A short random wait spreads the load.
+        btn.textContent = 'Starting...';
+        await sleep(Math.random() * 4000);
+      }
+      const v = await callAuth('startAttempt', { assessment_id: a.id, session_id: saved ? saved.s : '', join_code: code || '' });
       startExam(v, fs);
     } catch (e) {
       exitFullscreen();
+      btn.textContent = a.state === 'in_progress' ? 'Resume exam' : 'Begin exam';
       $('#in-err').textContent = e.message; $('#in-err').hidden = false; btn.disabled = false;
     }
   }
@@ -238,7 +279,7 @@
   function startExam(v, fs) {
     X.attempt_id = v.attempt_id; X.session_id = v.session_id; X.assessment_id = v.assessment.id;
     X.title = v.assessment.title; X.neg = Number(v.assessment.negative_marking) || 0; X.max = v.assessment.max_violations;
-    X.violations = v.violations || 0; X.sections = v.sections; X.fsUsed = fs; X.finished = false; X.submitting = false;
+    X.violations = v.violations || 0; X.sections = v.sections; X.fsUsed = fs; X.proctor = v.assessment.proctoring !== 'off'; X.finished = false; X.submitting = false;
     X.T = { deadline: v.deadline, serverNow: v.server_now, perf: performance.now() };
     X.A = {};
     v.sections.forEach((s) => s.questions.forEach((q) => {
@@ -254,12 +295,12 @@
     X.active = true;
     show('s-exam');
     $('#x-title').textContent = X.title;
-    $('#x-who').textContent = user ? [user.name, user.designation, user.email].filter(Boolean).join(' | ') : '';
+    $('#x-who').textContent = user ? [user.name, whoLabel(user), user.email].filter(Boolean).join(' | ') : '';
     X.cur = { s: 0, i: 0 };
     go(0, 0, true);
     tick(); clearInterval(X.tickId); X.tickId = setInterval(tick, 500);
     scheduleHeartbeat();
-    if (!fs) logInfo('no_fullscreen');
+    if (!fs && X.proctor) logInfo('no_fullscreen');
   }
 
   // ---------- navigation ----------
@@ -490,11 +531,56 @@
     clearInterval(X.tickId); clearTimeout(X.hbId); clearTimeout(saveTimer);
     exitFullscreen(); hideOverlay(); closeDialog();
     sessionStorage.removeItem('sess_' + X.assessment_id);
+    const aid = X.assessment_id;
     $('#s-done').innerHTML = '<div class="done-card"><h1>Exam submitted</h1><p>' + esc(DONE_MSG[reason] || DONE_MSG.candidate) + '</p>' +
-      '<p class="muted">Your results will be shared after review. You can close this window.</p>' +
+      '<p class="muted" id="done-status">Checking your report...</p>' +
       '<button class="btn" id="done-back">Back to assessments</button></div>';
     show('s-done');
     $('#done-back').onclick = () => loadList();
+    fetchReport(aid, (m) => { const el = $('#done-status'); if (el) el.textContent = m; }).then((r) => {
+      const el = $('#done-status');
+      if (r && (r.state === 'full' || r.state === 'summary') && !$('#s-done').hidden) showReport(r);
+      else if (el && !$('#s-done').hidden) el.textContent = r && r.state === 'processing'
+        ? 'Your report is taking longer than usual. Open it from your assessments list in a minute.'
+        : 'Your report will be shared with you by your expert.';
+    });
+  }
+
+  // ---------- readiness report ----------
+  /** Asks for the report, waiting a little while it is being marked. Resolves to the final answer (or null). */
+  async function fetchReport(aid, say) {
+    for (let i = 0; i < 10; i++) {
+      let r;
+      try { r = await callAuth('getMyReport', { assessment_id: aid }); } catch (e) { return null; }
+      if (r.state !== 'processing') return r;
+      if (say) say('Preparing your report...');
+      await sleep(2500);
+    }
+    return { state: 'processing' };
+  }
+
+  function showReport(r) {
+    window.Report.ensureStyle();
+    $('#s-report').innerHTML = '<div class="content" style="max-width:880px;margin:0 auto;padding:1.2rem 1rem 3rem">' +
+      '<div class="row" style="margin-bottom:1rem"><button class="btn" id="rp-back">Back to assessments</button><span class="grow"></span>' +
+      '<button class="btn primary" id="rp-print">Download as PDF</button></div>' +
+      window.Report.html(r.report) +
+      (r.state === 'summary' ? '' : '<p class="muted small" style="text-align:center;margin-top:1rem">Tip: in the print window choose "Save as PDF".</p>') + '</div>';
+    show('s-report');
+    $('#rp-back').onclick = () => loadList();
+    $('#rp-print').onclick = () => window.Report.print([r.report], 'My readiness report');
+  }
+
+  async function openReport(a) {
+    $('#s-report').innerHTML = '<div class="content" style="max-width:880px;margin:0 auto;padding:1.2rem 1rem"><button class="btn" id="rp-back">Back to assessments</button>' +
+      '<p class="muted" id="rp-msg" style="margin-top:1rem">Loading your report...</p></div>';
+    show('s-report');
+    $('#rp-back').onclick = () => loadList();
+    const r = await fetchReport(a.id, (m) => { const el = $('#rp-msg'); if (el) el.textContent = m; });
+    if (r && (r.state === 'full' || r.state === 'summary')) { showReport(r); return; }
+    const el = $('#rp-msg');
+    if (el) el.textContent = r && r.state === 'processing' ? 'Your report is still being prepared. Please try again in a minute.'
+      : r ? 'Your report has not been shared yet. Your expert will share it with you.' : 'Could not load your report. Please try again.';
   }
 
   function lost(msg) {
@@ -512,7 +598,7 @@
   }
 
   function violation(type) {
-    if (!X.active) return;
+    if (!X.active || !X.proctor) return;
     const t = performance.now();
     if (t - lastViolation < 2000) return;
     lastViolation = t;
@@ -545,13 +631,13 @@
   });
   document.addEventListener('fullscreenchange', () => { if (X.active && X.fsUsed && !document.fullscreenElement) violation('fullscreen_exit'); });
 
-  const block = (type, msg) => (e) => { if (!X.active) return; e.preventDefault(); logInfo(type); toast(msg, true); };
+  const block = (type, msg) => (e) => { if (!X.active || !X.proctor) return; e.preventDefault(); logInfo(type); toast(msg, true); };
   document.addEventListener('copy', block('copy_blocked', 'Copying is disabled during the exam.'));
   document.addEventListener('cut', block('cut_blocked', 'Cutting is disabled during the exam.'));
   document.addEventListener('paste', block('paste_blocked', 'Pasting is disabled during the exam.'));
   document.addEventListener('contextmenu', block('context_menu', 'Right-click is disabled during the exam.'));
   document.addEventListener('keydown', (e) => {
-    if (!X.active) return;
+    if (!X.active || !X.proctor) return;
     const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
     if (e.key === 'F12' || (mod && e.shiftKey && 'ijc'.indexOf(k) >= 0) || (mod && 'ups'.indexOf(k) >= 0 && k.length === 1)) {
       e.preventDefault(); logInfo('shortcut_blocked');

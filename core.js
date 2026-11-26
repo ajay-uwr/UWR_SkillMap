@@ -73,6 +73,7 @@
     close() { $('#modal').hidden = true; $('#modal-body').innerHTML = ''; }
   };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden && dismissable) App.modal.close(); });
+  $('#modal-x').onclick = () => { if (dismissable) App.modal.close(); };
 
   // ---------- auth ----------
   const isPlaceholder = (v) => !v || String(v).indexOf('PASTE_') === 0;

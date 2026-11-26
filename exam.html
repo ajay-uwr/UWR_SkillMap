@@ -16,7 +16,7 @@
   <section id="s-login" class="center" hidden>
     <div class="login-card">
       <h1>Online assessment</h1>
-      <p class="muted">Sign in with your work Google account to see your assessments.</p>
+      <p class="muted">Sign in with your Google account to see your assessments.</p>
       <div id="gbtn"></div>
       <p id="login-error" class="error" role="alert" hidden></p>
     </div>
@@ -59,6 +59,8 @@
 
   <section id="s-done" class="center" hidden></section>
 
+  <section id="s-report" class="page" hidden></section>
+
   <div id="dlg" class="modal" hidden>
     <div class="modal-box" role="dialog" aria-modal="true">
       <div id="dlg-body" class="modal-body"></div>
@@ -68,6 +70,7 @@
   <div id="ov" class="overlay" hidden></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <script src="report.js"></script>
   <script src="exam.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer onload="window.examInit()"></script>
 </body>

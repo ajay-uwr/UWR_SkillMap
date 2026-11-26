@@ -2,12 +2,22 @@
 (function () {
   const { $, $$, esc, api, toast, badge, fmtDate } = App;
   const TYPES = App.QTYPES;
-  let E = null, topicList = [], tagList = [], attTimer = null, bank = [];
+  let E = null, topicList = [], tagList = [], attTimer = null, repTimer = null, bank = [], R = null, repFilter = '';
 
+  const DEFAULT_REPORT = () => ({
+    title: 'AI Skill Readiness Report', subtitle: '', footer: 'Your expert will go through this report with you and help you plan your next steps.',
+    bands: { strong: 70, developing: 40 },
+    levels: [
+      { min: 0, label: 'Explorer', message: 'You are at the start of your AI journey, and that is a great place to be. You have the curiosity. Now it is about building the basics.', next: 'Try beginner-friendly AI and coding activities. Explore how everyday apps use AI. Join a guided workshop where you build a small project with a team.' },
+      { min: 40, label: 'Builder', message: 'You understand the core ideas of AI and you are ready to start building with them.', next: 'Build a small AI project of your own and share it. Work on the skills listed under "Skills to build next". Look at student competitions you could enter with a team.' },
+      { min: 70, label: 'Innovator', message: 'You show strong AI readiness. You can connect what you know to real problems and create solutions.', next: 'Take on an advanced project, enter national or international competitions, and start building a portfolio that shows your work.' }
+    ]
+  });
   const blank = () => ({
     id: null, status: 'draft', title: '', description: '', instructions: '',
     start_time: 0, end_time: 0, duration_min: 60, pass_mark: 50, negative_marking: 0,
     shuffle_questions: true, shuffle_options: true, max_violations: 3, ai_grading: true, human_review_all: false,
+    open_enrollment: false, join_code: '', proctoring: 'on', result_visibility: 'manual', report: DEFAULT_REPORT(),
     sections: [{ name: 'Section 1', rules: [newRule()] }], emails: '', attempts_allowed: 1
   });
   function newRule() { return { type: 'mcq', topic: '', tag: '', difficulty: 'any', count: 5 }; }
@@ -33,7 +43,7 @@
       (list.length ? '<div class="table-wrap"><table><thead><tr><th>Title</th><th>Status</th><th>Window</th><th>Duration</th><th>Sections</th><th>Candidates</th></tr></thead><tbody>' +
         list.map((a) => '<tr class="click" data-id="' + esc(a.id) + '"><td><strong>' + esc(a.title) + '</strong></td><td>' + badge(a.status) + '</td>' +
           '<td>' + (a.start_time ? esc(fmtDate(a.start_time)) + '<div class="muted small">to ' + esc(fmtDate(a.end_time)) + '</div>' : '<span class="muted">Not set</span>') + '</td>' +
-          '<td class="mono">' + a.duration_min + ' min</td><td class="mono">' + a.section_count + '</td><td class="mono">' + a.assigned_count + '</td></tr>').join('') +
+          '<td class="mono">' + a.duration_min + ' min</td><td class="mono">' + a.section_count + '</td><td class="mono">' + (a.open_enrollment ? 'Open to all' + (a.assigned_count ? ' + ' + a.assigned_count : '') : a.assigned_count) + '</td></tr>').join('') +
         '</tbody></table></div>'
         : '<div class="panel empty"><p>No assessments yet.</p><a class="btn primary" href="#/assessments/new">Create the first one</a></div>');
     $$('#view tr.click').forEach((tr) => (tr.onclick = () => (location.hash = '#/assessments/' + tr.dataset.id)));
@@ -93,13 +103,14 @@
       '<div class="panel"><h3>Scoring and exam rules</h3><div class="grid3">' +
       fld('Pass mark (%)', '<input type="number" min="0" max="100" data-k="pass_mark" value="' + esc(E.pass_mark) + '">') +
       fld('Negative marking', '<select data-k="negative_marking">' + negOpts.map((o) => '<option value="' + o[0] + '"' + (Number(E.negative_marking) === Number(o[0]) ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>', 'Applies to wrong single and multiple choice answers.') +
-      fld('Auto-submit after violations', '<input type="number" min="0" max="20" data-k="max_violations" value="' + esc(E.max_violations) + '">', 'Tab switches and fullscreen exits. 0 means never auto-submit.') + '</div>' +
+      fld('Auto-submit after violations', '<input type="number" min="0" max="20" data-k="max_violations" value="' + esc(E.max_violations) + '">', 'Tab switches and fullscreen exits. 0 means never auto-submit. Only used with strict exam rules.') + '</div>' +
+      '<div class="grid3">' + fld('Exam rules', '<select data-k="proctoring"><option value="on"' + (E.proctoring !== 'off' ? ' selected' : '') + '>Strict: full screen, tab-switch detection, copy and paste blocked</option><option value="off"' + (E.proctoring === 'off' ? ' selected' : '') + '>Relaxed: none of these (for supervised rooms)</option></select>', 'Relaxed suits a lab where an invigilator is present. Answers are still saved and timed the same way.') + '</div>' +
       chk('shuffle_questions', 'Shuffle question order within each section') + chk('shuffle_options', 'Shuffle answer options') + '</div>' +
 
       '<div class="panel"><h3>Grading</h3>' +
       chk('ai_grading', 'Grade descriptive and pseudo-code answers with AI first') +
       chk('human_review_all', 'Send every written answer to a human reviewer, not only doubtful ones') +
-      '<p class="muted small" style="margin:.4rem 0 0">Results are held back until you release them.</p></div>' +
+      '<p class="muted small" style="margin:.4rem 0 0">Who sees results, and when, is set in the Student report panel further down.</p></div>' +
 
       '<div class="panel"><div class="row"><h3 class="grow" style="margin:0">Sections and question rules</h3>' +
       '<button class="btn small" data-act="auto-sec">Create sections from question bank</button></div>' +
@@ -111,19 +122,29 @@
 
       '<div class="panel"><div class="row"><button class="btn" id="a-check">Check question availability</button><button class="btn" id="a-preview">Preview a sample paper</button></div><div id="check-out" style="margin-top:.9rem"></div></div>' +
 
+      '<div class="panel"><fieldset ' + (locked ? 'disabled' : '') + ' style="border:0;padding:0;margin:0"><h3>Open enrollment</h3>' +
+      chk('open_enrollment', 'Anyone who signs in with a Google account can take this assessment (no list of emails needed)') +
+      '<div class="grid3">' + fld('Join code (optional)', '<div class="row"><input data-k="join_code" id="a-code" maxlength="20" style="text-transform:uppercase" value="' + esc(E.join_code) + '" placeholder="e.g. RYLA26"><button type="button" class="btn small" id="a-gencode">Make one</button></div>',
+        'Show this code on the screen or board. Students need it to begin, so only people in your room can start.') + '</div>' +
+      '<p class="muted small" style="margin:.2rem 0 0">Students sign in with any Gmail or school account, then enter their name, school and grade once. Each student gets one attempt.</p></fieldset></div>' +
+
       '<div class="panel"><h3>Candidates</h3><div class="grid2">' +
-      fld('Email addresses', '<textarea id="a-emails" rows="6" placeholder="one per line">' + esc(E.emails) + '</textarea>', 'Only @' + esc(App.cfg.ALLOWED_DOMAIN) + ' accounts. People not yet in the system are added as candidates.') +
+      fld('Email addresses', '<textarea id="a-emails" rows="6" placeholder="one per line">' + esc(E.emails) + '</textarea>', 'Only @' + esc(App.cfg.ALLOWED_DOMAIN) + ' accounts. People not yet in the system are added as candidates. Not needed when open enrollment is on.') +
       fld('Attempts allowed each', '<input type="number" id="a-attempts" min="1" max="5" value="' + esc(E.attempts_allowed) + '">', 'You can grant a retake later.') + '</div>' +
       '<button class="btn" id="a-savecand"' + (E.id && E.status !== 'archived' ? '' : ' disabled') + '>Save candidates</button>' +
       (E.id ? '' : ' <span class="muted small">Save the draft first.</span>') + '</div>' +
-      (E.id && (E.status === 'published' || E.status === 'closed') ? '<div class="panel" id="att-panel"><p class="muted">Loading attempts...</p></div>' : '');
+      '<div class="panel" id="vis-panel"></div>' +
+      (E.id && (E.status === 'published' || E.status === 'closed') ? '<div class="panel" id="att-panel"><p class="muted">Loading attempts...</p></div><div class="panel" id="rep-panel"><p class="muted">Loading reports...</p></div>' : '');
 
     drawSections();
+    drawVisibility();
     bindEditor();
-    clearInterval(attTimer);
+    clearInterval(attTimer); clearInterval(repTimer);
     if (E.id && (E.status === 'published' || E.status === 'closed')) {
       loadAttempts();
+      loadReports();
       attTimer = setInterval(loadAttempts, 20000);
+      repTimer = setInterval(() => { if ($('#modal').hidden) loadReports(); }, 30000);
     }
   }
 
@@ -159,6 +180,8 @@
     };
     form.addEventListener('input', onField);
     form.addEventListener('change', onField);
+    const access = $('#a-code') && $('#a-code').closest('.panel');
+    if (access) { access.addEventListener('input', onField); access.addEventListener('change', onField); }
     form.addEventListener('click', (e) => {
       const b = e.target.closest('[data-act]');
       if (!b) return;
@@ -177,6 +200,11 @@
 
     $$('[data-st]').forEach((b) => (b.onclick = () => changeStatus(b.dataset.st, b)));
     const dur = $('#a-dur'); if (dur) dur.onclick = () => changeDuration();
+    const gen = $('#a-gencode'); if (gen) gen.onclick = () => {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = '';
+      for (let i = 0; i < 6; i++) c += chars[Math.floor(Math.random() * chars.length)];
+      E.join_code = c; $('#a-code').value = c;
+    };
     const save = $('#a-save'); if (save) save.onclick = () => App.busy(save, () => saveAll().then((ok) => ok && toast('Draft saved.')));
     const pub = $('#a-publish'); if (pub) pub.onclick = () => confirmPublish();
     $('#a-check').onclick = (e) => App.busy(e.target, checkRules);
@@ -226,7 +254,9 @@
       start_time: E.start_time || 0, end_time: E.end_time || 0, duration_min: Number(E.duration_min),
       pass_mark: Number(E.pass_mark), negative_marking: Number(E.negative_marking),
       shuffle_questions: E.shuffle_questions, shuffle_options: E.shuffle_options, max_violations: Number(E.max_violations),
-      ai_grading: E.ai_grading, human_review_all: E.human_review_all, sections: sectionsPayload()
+      ai_grading: E.ai_grading, human_review_all: E.human_review_all, sections: sectionsPayload(),
+      open_enrollment: !!E.open_enrollment, join_code: String(E.join_code || '').trim().toUpperCase(),
+      proctoring: E.proctoring === 'off' ? 'off' : 'on', result_visibility: E.result_visibility || 'manual'
     };
     try {
       const hadId = !!E.id;
@@ -374,7 +404,7 @@
             (x.written_count ? '<div class="muted small">+ ' + x.written_count + ' written</div>' : '') + '</td></tr>';
         }).join('') + '</tbody></table></div>'
         : '<p class="muted">No candidates assigned.</p>') +
-      '<p class="muted small" style="margin-top:.6rem">Auto score covers single and multiple choice only. Written answers are graded in the next phase. Scores are never shown to candidates.</p>';
+      '<p class="muted small" style="margin-top:.6rem">Auto score covers single and multiple choice only. Written answers are graded in the next phase. What students see is set in the Student report panel.</p>';
     $('#att-refresh').onclick = (e) => App.busy(e.target, loadAttempts);
     $('#att-exp-scores').onclick = (e) => App.busy(e.target, () => exportCsv('scores'));
     $('#att-exp-questions').onclick = (e) => App.busy(e.target, () => exportCsv('questions'));
@@ -383,9 +413,250 @@
       try {
         const res = await api('processSubmissions', { assessment_id: E.id });
         toast(res.finalized + ' expired attempt(s) closed, ' + res.graded + ' graded.');
-        await loadAttempts();
+        await loadAttempts(); await loadReports();
       } catch (err) { toast(err.message, true); }
     });
+  }
+
+  // ---------- student report: who sees what, and when ----------
+  const MODES = [
+    ['manual', 'Hidden until I release it', 'Students only see "Submitted". You release reports one by one (for example during the 1-to-1 session) or all at once.'],
+    ['summary', 'Score and level straight away', 'Students see their score and level right after submitting. The full report, with skill areas and next steps, appears when you release it.'],
+    ['instant', 'Full report straight away', 'Students see the whole report as soon as it is marked, a few seconds after they submit.']
+  ];
+  const MODE_NAME = { manual: 'Hidden until released', summary: 'Score and level only, full report on release', instant: 'Full report at once' };
+
+  function drawVisibility() {
+    const box = $('#vis-panel');
+    if (!box) return;
+    const off = E.status === 'archived';
+    box.innerHTML = '<h3>Student report</h3>' +
+      '<p class="muted small" style="margin-top:0">Each student gets a readiness report: an overall level, a score for each section (skill area) and suggested next steps. You can change when they see it at any time, even while the assessment is running.</p>' +
+      MODES.map((m) => '<label class="check" style="display:block;margin-bottom:.55rem"><input type="radio" name="vis" value="' + m[0] + '"' + (E.result_visibility === m[0] ? ' checked' : '') + (off ? ' disabled' : '') + '> <strong>' + esc(m[1]) + '</strong><div class="muted small" style="margin:.1rem 0 0 1.5rem">' + esc(m[2]) + '</div></label>').join('') +
+      '<div class="row" style="margin-top:.8rem"><button type="button" class="btn small" id="rs-edit"' + (E.id && !off ? '' : ' disabled') + '>Edit report wording and levels</button>' +
+      '<button type="button" class="btn small" id="rs-prev">Preview a sample report</button>' +
+      (E.id ? '' : '<span class="muted small">Save the draft first to edit the wording.</span>') + '</div>';
+    $$('input[name="vis"]', box).forEach((r) => (r.onchange = async () => {
+      E.result_visibility = r.value;
+      if (!E.id) return;
+      try {
+        await api('setResultVisibility', { assessment_id: E.id, mode: r.value });
+        toast('Students will now see: ' + MODE_NAME[r.value] + '.');
+        if ($('#rep-panel')) loadReports();
+      } catch (e) { toast(e.message, true); }
+    }));
+    $('#rs-edit').onclick = () => reportSettings(JSON.parse(JSON.stringify(E.report || { title: '', subtitle: '', footer: '', bands: { strong: 70, developing: 40 }, levels: [] })));
+    $('#rs-prev').onclick = () => previewSample(E.report, null);
+  }
+
+  /** A made-up student, so the wording and levels can be judged before anyone sits the assessment. */
+  function sampleReport(c) {
+    const fallback = ['Skill area one', 'Skill area two', 'Skill area three', 'Skill area four'];
+    const names = E.sections.map((s) => s.name).filter(Boolean).slice(0, 6);
+    const secNames = names.length ? names : fallback, vals = [88, 52, 34, 70, 45, 60];
+    const b = c.bands || { strong: 70, developing: 40 };
+    const levels = (c.levels || []).slice().sort((x, y) => x.min - y.min);
+    const sections = secNames.map((n, i) => {
+      const pct = vals[i % vals.length], band = pct >= b.strong ? 'strong' : pct >= b.developing ? 'developing' : 'focus';
+      return { name: n, score: Math.round(pct / 5), max: 20, pct: pct, band: band, band_text: { strong: 'Strong area', developing: 'Growing', focus: 'Focus area' }[band] };
+    });
+    const pct = Math.round(sections.reduce((t, x) => t + x.pct, 0) / sections.length);
+    let level = levels[0] || { label: 'Level', message: '', next: '' };
+    levels.forEach((l) => { if (pct >= l.min) level = l; });
+    return {
+      title: c.title || 'AI Skill Readiness Report', subtitle: c.subtitle || E.title || 'Assessment', footer: c.footer || '',
+      assessment_title: E.title, student: { name: 'Sample Student', email: '', school: 'Sample School', grade: '9', designation: '' },
+      submitted_at: Date.now(), score: sections.reduce((t, x) => t + x.score, 0), max: sections.length * 20, pct: pct,
+      level: { label: level.label, message: level.message, next: level.next }, bands: b, sections: sections,
+      strengths: sections.filter((x) => x.band === 'strong').map((x) => x.name).slice(0, 3),
+      focus: sections.filter((x) => x.band === 'focus').map((x) => x.name).slice(0, 3)
+    };
+  }
+
+  function previewSample(cfg, back) {
+    window.Report.ensureStyle();
+    const rep = sampleReport(cfg || E.report || {});
+    App.modal.open({
+      title: 'Sample report (made-up student)', wide: true, body: window.Report.html(rep),
+      actions: (back ? [{ label: 'Back to wording', onClick: () => back() }] : []).concat([
+        { label: 'Close', kind: back ? '' : 'primary', onClick: () => App.modal.close() }
+      ])
+    });
+  }
+
+  function reportSettings(c) {
+    const lvl = (l, i, n) => '<div class="section-box" style="margin-bottom:.7rem"><div class="grid3">' +
+      '<div class="field"><label>Starts at (%)</label><input type="number" min="0" max="100" data-lk="min" data-li="' + i + '" value="' + esc(l.min) + '"' + (i === 0 ? ' readonly title="The lowest level always starts at 0"' : '') + '></div>' +
+      '<div class="field" style="grid-column:span 2"><label>Level name</label><input data-lk="label" data-li="' + i + '" maxlength="40" value="' + esc(l.label) + '"></div></div>' +
+      '<div class="field"><label>What this level means (shown to the student)</label><textarea data-lk="message" data-li="' + i + '" rows="2" maxlength="600">' + esc(l.message) + '</textarea></div>' +
+      '<div class="field"><label>What to do next (shown on the full report)</label><textarea data-lk="next" data-li="' + i + '" rows="3" maxlength="1200">' + esc(l.next) + '</textarea></div>' +
+      (n > 1 ? '<button type="button" class="btn small ghost danger" data-rm="' + i + '">Remove this level</button>' : '') + '</div>';
+    const draw = () => {
+      if (!c.levels.length) c.levels = [{ min: 0, label: 'Explorer', message: '', next: '' }];
+      const body = App.modal.open({
+        title: 'Report wording and levels', wide: true,
+        body: '<p class="muted small" style="margin-top:0">Leave the title, the line under the logo or the closing note empty to use the standard ones. Changes apply to every report straight away, including ones already marked.</p>' +
+          '<div class="grid2"><div class="field"><label>Report title</label><input data-ck="title" maxlength="80" value="' + esc(c.title) + '" placeholder="AI Skill Readiness Report"></div>' +
+          '<div class="field"><label>Line under the logo (optional)</label><input data-ck="subtitle" maxlength="120" value="' + esc(c.subtitle) + '" placeholder="' + esc(E.title || 'Assessment title') + '"></div></div>' +
+          '<div class="field"><label>Closing note</label><textarea data-ck="footer" rows="2" maxlength="400">' + esc(c.footer) + '</textarea></div>' +
+          '<h3 style="margin:1rem 0 .3rem">Skill area bands</h3><div class="grid3">' +
+          '<div class="field"><label>"Growing" starts at (%)</label><input type="number" min="0" max="99" data-bk="developing" value="' + esc(c.bands.developing) + '"></div>' +
+          '<div class="field"><label>"Strong" starts at (%)</label><input type="number" min="1" max="100" data-bk="strong" value="' + esc(c.bands.strong) + '"></div></div>' +
+          '<h3 style="margin:1rem 0 .3rem">Readiness levels</h3><p class="muted small" style="margin-top:0">A student lands in the highest level their overall percentage reaches.</p>' +
+          c.levels.map((l, i) => lvl(l, i, c.levels.length)).join('') +
+          (c.levels.length < 6 ? '<button type="button" class="btn small" id="rs-add">Add a level</button>' : '') +
+          '<p id="rs-err" class="error" role="alert" hidden></p>',
+        actions: [
+          { label: 'Cancel', onClick: () => App.modal.close() },
+          { label: 'Preview', onClick: () => previewSample(c, () => reportSettings(c)) },
+          { label: 'Save', kind: 'primary', onClick: (b) => App.busy(b, async () => {
+            try {
+              const r = await api('saveReportConfig', { assessment_id: E.id, report_config: c });
+              E.report = r.config; App.modal.close(); toast('Report wording saved.');
+              if ($('#rep-panel')) loadReports();
+            } catch (e) { const el = $('#rs-err', body); el.textContent = e.message; el.hidden = false; }
+          }) }
+        ]
+      });
+      body.addEventListener('input', (e) => {
+        const t = e.target;
+        if (t.dataset.ck) c[t.dataset.ck] = t.value;
+        else if (t.dataset.bk) c.bands[t.dataset.bk] = t.value === '' ? '' : Number(t.value);
+        else if (t.dataset.lk) c.levels[+t.dataset.li][t.dataset.lk] = t.dataset.lk === 'min' ? (t.value === '' ? '' : Number(t.value)) : t.value;
+      });
+      body.addEventListener('click', (e) => {
+        const rm = e.target.closest('[data-rm]');
+        if (rm) { c.levels.splice(+rm.dataset.rm, 1); draw(); }
+        if (e.target.id === 'rs-add') { c.levels.push({ min: Math.min(100, (c.levels[c.levels.length - 1] || { min: 0 }).min + 20), label: '', message: '', next: '' }); draw(); }
+      });
+    };
+    draw();
+  }
+
+  // ---------- student reports: table, release, downloads ----------
+  async function loadReports() {
+    const box = $('#rep-panel');
+    if (!box) { clearInterval(repTimer); return; }
+    if (document.activeElement && document.activeElement.id === 'rp-filter') return; // don't steal focus while typing
+    try { R = await api('listReports', { assessment_id: E.id }); drawReports(); }
+    catch (e) { if (!R) box.innerHTML = '<p class="error">' + esc(e.message) + '</p>'; }
+  }
+
+  const visBadge = (r) => {
+    if (r.released) return '<span class="badge ok">Released</span>';
+    const m = E.result_visibility;
+    return m === 'instant' ? '<span class="badge ok">Visible</span>' : m === 'summary' ? '<span class="badge info">Summary only</span>' : '<span class="badge">Hidden</span>';
+  };
+
+  function filteredRows() {
+    const q = repFilter.trim().toLowerCase();
+    if (!R) return [];
+    return !q ? R.rows : R.rows.filter((r) => [r.student.name, r.student.email, r.student.school, r.student.grade, r.level.label].join(' ').toLowerCase().indexOf(q) >= 0);
+  }
+
+  function drawReports() {
+    const box = $('#rep-panel');
+    if (!box || !R) return;
+    const mode = E.result_visibility;
+    box.innerHTML =
+      '<div class="row"><h3 class="grow" style="margin:0">Student reports</h3><button class="btn small" id="rp-refresh">Refresh</button></div>' +
+      '<p class="small muted" style="margin:.4rem 0">Students currently see: <strong>' + esc(MODE_NAME[mode]) + '</strong>. Change this in the Student report panel above. ' +
+      R.rows.length + ' report' + (R.rows.length === 1 ? '' : 's') + ' ready' + (R.in_progress ? ', ' + R.in_progress + ' still taking the assessment' : '') + '.</p>' +
+      (R.waiting ? '<p class="small" style="color:var(--warn)">' + R.waiting + ' submitted attempt' + (R.waiting === 1 ? ' is' : 's are') + ' still being marked. Press Process submissions above, or refresh in a minute.</p>' : '') +
+      '<div class="row" style="margin:.5rem 0"><button class="btn small primary" id="rp-relall"' + (R.rows.length ? '' : ' disabled') + '>Release all to students</button>' +
+      '<button class="btn small" id="rp-hideall"' + (R.rows.length ? '' : ' disabled') + '>Hide all again</button>' +
+      '<button class="btn small" id="rp-csv"' + (R.rows.length ? '' : ' disabled') + '>Download summary (CSV)</button>' +
+      '<button class="btn small" id="rp-pdf"' + (R.rows.length ? '' : ' disabled') + '>Download all reports (PDF)</button></div>' +
+      '<div class="field" style="max-width:20rem"><input id="rp-filter" type="search" placeholder="Find a student, school or level" value="' + esc(repFilter) + '" aria-label="Find a student"></div>' +
+      '<div id="rp-table"></div>' +
+      '<p class="muted small" style="margin-top:.6rem">Reports are built from the auto-marked questions. For a PDF, the print window opens: choose "Save as PDF" as the destination.</p>';
+
+    $('#rp-refresh').onclick = (e) => App.busy(e.target, loadReports);
+    $('#rp-csv').onclick = () => downloadSummary();
+    $('#rp-pdf').onclick = () => {
+      const rows = filteredRows();
+      if (!rows.length) return toast('Nothing to print.', true);
+      if (rows.length > 40) toast('Preparing ' + rows.length + ' pages. The print window may take a moment.');
+      window.Report.ensureStyle();
+      window.Report.print(rows, (R.assessment.title || 'Assessment') + ' - reports');
+    };
+    $('#rp-relall').onclick = () => confirmRelease(null, true);
+    $('#rp-hideall').onclick = () => confirmRelease(null, false);
+    $('#rp-filter').oninput = (e) => { repFilter = e.target.value; drawReportRows(); };
+    drawReportRows();
+  }
+
+  function drawReportRows() {
+    const rows = filteredRows(), el = $('#rp-table');
+    if (!el) return;
+    el.innerHTML = rows.length
+      ? '<div class="table-wrap"><table><thead><tr><th>Student</th><th>School, grade</th><th>Score</th><th>Level</th><th>Skill areas</th><th>Student sees</th><th></th></tr></thead><tbody>' +
+        rows.map((r) => {
+          const s = r.student, where = [s.grade ? (/^\d+$/.test(s.grade) ? 'Grade ' + s.grade : s.grade) : '', s.school, s.designation].filter(Boolean).join(', ');
+          return '<tr><td>' + esc(s.name || s.email) + '<div class="muted small">' + esc(s.name ? s.email : '') + '</div></td><td>' + esc(where || '-') + '</td>' +
+            '<td class="mono" style="white-space:nowrap">' + (Math.round(r.score * 100) / 100) + ' / ' + esc(r.max) + '<div class="muted small">' + r.pct + '%</div></td>' +
+            '<td><strong>' + esc(r.level.label) + '</strong></td>' +
+            '<td class="small">' + r.sections.map((x) => '<div style="white-space:nowrap">' + esc(x.name) + ' <strong>' + x.pct + '%</strong></div>').join('') + '</td>' +
+            '<td>' + visBadge(r) + '</td>' +
+            '<td style="white-space:nowrap"><button class="btn small" data-view="' + esc(r.attempt_id) + '">View</button> ' +
+            '<button class="btn small" data-rel="' + esc(r.attempt_id) + '" data-to="' + (r.released ? 'hide' : 'show') + '">' + (r.released ? 'Hide' : 'Release') + '</button></td></tr>';
+        }).join('') + '</tbody></table></div>'
+      : '<p class="muted">' + (R.rows.length ? 'No student matches that search.' : 'No finished attempts yet. Reports appear here as students submit.') + '</p>';
+    $$('[data-view]', el).forEach((b) => (b.onclick = () => viewReport(R.rows.find((r) => r.attempt_id === b.dataset.view))));
+    $$('[data-rel]', el).forEach((b) => (b.onclick = () => App.busy(b, () => setReleased([b.dataset.rel], b.dataset.to === 'show'))));
+  }
+
+  async function setReleased(ids, released) {
+    try {
+      const r = await api('releaseReports', { assessment_id: E.id, attempt_ids: ids || [], released: released });
+      toast(r.updated + ' report' + (r.updated === 1 ? '' : 's') + (released ? ' released to students.' : ' hidden again.'));
+      await loadReports();
+      return true;
+    } catch (e) { toast(e.message, true); return false; }
+  }
+
+  function confirmRelease(ids, released) {
+    const n = R ? R.rows.length : 0;
+    App.modal.open({
+      title: released ? 'Release all reports?' : 'Hide all reports?',
+      body: released
+        ? '<p>Every finished student (' + n + ') will be able to open their full report from their assessments list.</p>'
+        : '<p>Reports that were released go back to being governed by the setting above (' + esc(MODE_NAME[E.result_visibility]) + ').</p>',
+      actions: [
+        { label: 'Cancel', onClick: () => App.modal.close() },
+        { label: released ? 'Release all' : 'Hide all', kind: 'primary', onClick: (b) => App.busy(b, async () => { if (await setReleased(ids, released)) App.modal.close(); }) }
+      ]
+    });
+  }
+
+  function viewReport(r) {
+    if (!r) return;
+    window.Report.ensureStyle();
+    App.modal.open({
+      title: (r.student.name || r.student.email), wide: true, body: window.Report.html(r),
+      actions: [
+        { label: 'Close', onClick: () => App.modal.close() },
+        { label: r.released ? 'Hide from student' : 'Release to student', onClick: (b) => App.busy(b, async () => { if (await setReleased([r.attempt_id], !r.released)) App.modal.close(); }) },
+        { label: 'Download as PDF', kind: 'primary', onClick: () => window.Report.print([r], (r.student.name || 'Student') + ' - report') }
+      ]
+    });
+  }
+
+  function downloadSummary() {
+    const rows = filteredRows();
+    if (!rows.length) return toast('No reports yet.', true);
+    const names = [];
+    rows.forEach((r) => r.sections.forEach((s) => { if (names.indexOf(s.name) < 0) names.push(s.name); }));
+    const cols = [['name', 'Name'], ['email', 'Email'], ['school', 'School'], ['grade', 'Grade'], ['score', 'Score'], ['max', 'Out of'], ['pct', 'Percent'], ['level', 'Readiness level']]
+      .concat(names.map((n, i) => ['s' + i, n + ' %'])).concat([['strengths', 'Strengths'], ['focus', 'Skills to build'], ['visible', 'Released to student']]);
+    const data = rows.map((r) => {
+      const o = { name: r.student.name, email: r.student.email, school: r.student.school, grade: r.student.grade || r.student.designation, score: Math.round(r.score * 100) / 100, max: r.max, pct: r.pct, level: r.level.label,
+        strengths: r.strengths.join('; '), focus: r.focus.join('; '), visible: r.released ? 'Yes' : 'No' };
+      r.sections.forEach((s) => { o['s' + names.indexOf(s.name)] = s.pct; });
+      return o;
+    });
+    const slug = (R.assessment.title || 'assessment').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase();
+    App.download(slug + '-readiness-summary.csv', toCsv(cols, data));
   }
 
   // ---------- CSV export ----------
@@ -404,7 +675,7 @@
       const slug = (r.title || 'assessment').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase();
       const when = (ms) => (ms ? new Date(ms).toLocaleString() : '');
       const pct = (s, m) => (m > 0 ? Math.round(s / m * 1000) / 10 : '');
-      const who = [['email', 'Email'], ['name', 'Name'], ['designation', 'Designation'], ['attempt_no', 'Attempt']];
+      const who = [['email', 'Email'], ['name', 'Name'], ['school', 'School'], ['grade', 'Grade'], ['designation', 'Designation'], ['attempt_no', 'Attempt']];
       if (kind === 'scores') {
         if (!r.scores.length) return toast('No attempts yet.', true);
         // one block of columns per section, plus one per level, built from whatever the papers contain
