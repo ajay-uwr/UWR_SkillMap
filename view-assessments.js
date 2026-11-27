@@ -464,8 +464,10 @@
       (rd ? '<p class="muted small" style="margin-top:0">Each student gets an AI readiness report: bands for three groups and six areas, how they think, topics to revisit, their interests and goal, and the action plan and note the guide writes. Reports stay hidden until you release them, so the guide can review each one first. You can change this at any time.</p>'
           : '<p class="muted small" style="margin-top:0">Each student gets a readiness report: an overall level, a score for each section (skill area) and suggested next steps. You can change when they see it at any time, even while the assessment is running.</p>') +
       MODES.map((m) => '<label class="check" style="display:block;margin-bottom:.55rem"><input type="radio" name="vis" value="' + m[0] + '"' + (E.result_visibility === m[0] ? ' checked' : '') + (off ? ' disabled' : '') + '> <strong>' + esc(m[1]) + '</strong><div class="muted small" style="margin:.1rem 0 0 1.5rem">' + esc(m[2]) + '</div></label>').join('') +
-      (rd ? '<div class="row" style="margin-top:.8rem"><button type="button" class="btn small primary" id="rs-accept"' + (E.id ? '' : ' disabled') + '>Run the acceptance test</button>' +
-            '<span class="muted small">Checks the scoring against the three answer sets in the assessment pack. Run it before the first session.</span></div>'
+      (rd ? (E.report_model.tests && E.report_model.tests.length
+            ? '<div class="row" style="margin-top:.8rem"><button type="button" class="btn small primary" id="rs-accept"' + (E.id ? '' : ' disabled') + '>Run the acceptance test</button>' +
+              '<span class="muted small">Checks the scoring against the ' + E.report_model.tests.length + ' sample answer sets in the assessment file. Run it before the first session.</span></div>'
+            : '<p class="muted small" style="margin-top:.8rem">This assessment file has no sample answer sets (Check_Test sheets), so there is no acceptance test for it. Nothing is wrong. Add Check_Test sheets to the workbook if you want one.</p>')
         : '<div class="row" style="margin-top:.8rem"><button type="button" class="btn small" id="rs-edit"' + (E.id && !off ? '' : ' disabled') + '>Edit report wording and levels</button>' +
           '<button type="button" class="btn small" id="rs-prev">Preview a sample report</button>' +
           (E.id ? '' : '<span class="muted small">Save the draft first to edit the wording.</span>') + '</div>');
@@ -478,7 +480,7 @@
         if ($('#rep-panel')) loadReports();
       } catch (e) { toast(e.message, true); }
     }));
-    if (rd) { $('#rs-accept').onclick = () => acceptanceModal(); return; }
+    if (rd) { if ($('#rs-accept')) $('#rs-accept').onclick = () => acceptanceModal(); return; }
     $('#rs-edit').onclick = () => reportSettings(JSON.parse(JSON.stringify(E.report || { title: '', subtitle: '', footer: '', bands: { strong: 70, developing: 40 }, levels: [] })));
     $('#rs-prev').onclick = () => previewSample(E.report, null);
   }
