@@ -1,32 +1,38 @@
+/*
+ * Copyright (c) 2026 UWRAM Edu Solutions Private Limited (UWR India). All rights reserved.
+ * Proprietary and confidential. This software may not be copied, modified, distributed
+ * or used without written permission from UWRAM Edu Solutions Private Limited.
+ */
 /* Assessments: list + builder */
 (function () {
   const { $, $$, esc, api, toast, badge, fmtDate } = App;
   const TYPES = App.QTYPES;
-  let E = null, topicList = [], tagList = [], attTimer = null, repTimer = null, bank = [], R = null, repFilter = '';
+  let E = null, topicList = [], tagList = [], attTimer = null, repTimer = null, bank = [], R = null, repFilter = '', repStatus = '';
 
   const DEFAULT_REPORT = () => ({
-    title: 'AI Skill Readiness Report', subtitle: '', footer: 'Your expert will go through this report with you and help you plan your next steps.',
+    title: 'AI Skill Readiness Report', subtitle: '', footer: 'Prepared by Unique World Robotics.',
     bands: { strong: 70, developing: 40 },
     levels: [
-      { min: 0, label: 'Explorer', message: 'You are at the start of your AI journey, and that is a great place to be. You have the curiosity. Now it is about building the basics.', next: 'Try beginner-friendly AI and coding activities. Explore how everyday apps use AI. Join a guided workshop where you build a small project with a team.' },
-      { min: 40, label: 'Builder', message: 'You understand the core ideas of AI and you are ready to start building with them.', next: 'Build a small AI project of your own and share it. Work on the skills listed under "Skills to build next". Look at student competitions you could enter with a team.' },
-      { min: 70, label: 'Innovator', message: 'You show strong AI readiness. You can connect what you know to real problems and create solutions.', next: 'Take on an advanced project, enter national or international competitions, and start building a portfolio that shows your work.' }
+      { min: 0, label: 'Explorer', message: 'You are at an early stage with AI. The basics are the best place to start.', next: 'Try a beginner AI or coding workshop. Look at how the apps you use every day make decisions with AI. Build a small project with a team.' },
+      { min: 40, label: 'Builder', message: 'You know the main ideas of AI and can start building with them.', next: 'Build a small AI project and show it to others. Work on the skills listed under Skills to build next. Try a team competition.' },
+      { min: 70, label: 'Innovator', message: 'You have a strong grasp of AI and can apply it to real problems.', next: 'Take on a bigger project, enter a national or international competition, and keep your work in a portfolio.' }
     ]
   });
   const blank = () => ({
     id: null, status: 'draft', title: '', description: '', instructions: '',
     start_time: 0, end_time: 0, duration_min: 60, pass_mark: 50, negative_marking: 0,
     shuffle_questions: true, shuffle_options: true, max_violations: 3, ai_grading: true, human_review_all: false,
-    open_enrollment: false, join_code: '', proctoring: 'on', result_visibility: 'manual', report: DEFAULT_REPORT(),
-    sections: [{ name: 'Section 1', rules: [newRule()] }], emails: '', attempts_allowed: 1
+    open_enrollment: true, join_code: '', proctoring: 'on', result_visibility: 'manual', report: DEFAULT_REPORT(),
+    sections: [{ name: 'Section 1', rules: [newRule()] }]
   });
   function newRule() { return { type: 'mcq', topic: '', tag: '', difficulty: 'any', count: 5 }; }
 
+  /** The address reports go to. Students have an internal id as their email, so show the parent's address. */
+  const mailOf = (s) => s.contact || s.email;
+  const isReadiness = () => !!(E && E.report_model && E.report_model.kind === 'readiness');
   function fromServer(a) {
     const e = Object.assign(blank(), a);
     e.sections = a.sections.length ? a.sections : [];
-    e.emails = a.assigned.map((x) => x.email).join('\n');
-    e.attempts_allowed = a.assigned.length ? a.assigned[0].attempts_allowed : 1;
     return e;
   }
 
@@ -39,14 +45,59 @@
     let list;
     try { list = await api('listAssessments'); } catch (e) { v.innerHTML = '<p class="error">' + esc(e.message) + '</p>'; return; }
     v.innerHTML = '<div class="page-head"><div><h1>Assessments</h1><p class="muted">Each assessment has its own sections, question rules and candidates.</p></div>' +
-      '<a class="btn primary" href="#/assessments/new">New assessment</a></div>' +
-      (list.length ? '<div class="table-wrap"><table><thead><tr><th>Title</th><th>Status</th><th>Window</th><th>Duration</th><th>Sections</th><th>Candidates</th></tr></thead><tbody>' +
+      '<div class="row"><label class="btn" style="cursor:pointer">Import assessment (xlsx)<input type="file" id="pk-file" accept=".xlsx,.json,application/json" hidden></label><a class="btn primary" href="#/assessments/new">New assessment</a></div></div>' +
+      (list.length ? '<div class="table-wrap"><table><thead><tr><th>Title</th><th>Status</th><th>Window</th><th>Duration</th><th>Sections</th><th>Participants</th></tr></thead><tbody>' +
         list.map((a) => '<tr class="click" data-id="' + esc(a.id) + '"><td><strong>' + esc(a.title) + '</strong></td><td>' + badge(a.status) + '</td>' +
           '<td>' + (a.start_time ? esc(fmtDate(a.start_time)) + '<div class="muted small">to ' + esc(fmtDate(a.end_time)) + '</div>' : '<span class="muted">Not set</span>') + '</td>' +
           '<td class="mono">' + a.duration_min + ' min</td><td class="mono">' + a.section_count + '</td><td class="mono">' + (a.open_enrollment ? 'Open to all' + (a.assigned_count ? ' + ' + a.assigned_count : '') : a.assigned_count) + '</td></tr>').join('') +
         '</tbody></table></div>'
         : '<div class="panel empty"><p>No assessments yet.</p><a class="btn primary" href="#/assessments/new">Create the first one</a></div>');
     $$('#view tr.click').forEach((tr) => (tr.onclick = () => (location.hash = '#/assessments/' + tr.dataset.id)));
+    $('#pk-file').onchange = (e) => importPack(e.target);
+  }
+
+  const loadScript = (src) => new Promise((ok, no) => {
+    if (document.querySelector('script[data-lib="' + src + '"]')) return ok();
+    const el = document.createElement('script'); el.src = src; el.dataset.lib = src; el.onload = ok; el.onerror = () => no(new Error('Could not load ' + src));
+    document.head.appendChild(el);
+  });
+
+  /** Loads an assessment from its scoring workbook (.xlsx, the assessment template) or from a saved pack (.json). */
+  async function importPack(input) {
+    const f = input.files && input.files[0];
+    if (!f) return;
+    let pack, warnings = [];
+    try {
+      if (/\.json$/i.test(f.name)) pack = JSON.parse(await f.text());
+      else {
+        await loadScript('xlsx.full.min.js'); await loadScript('pack.js');
+        const wb = window.XLSX.read(await f.arrayBuffer());
+        const r = window.PackReader.fromWorkbook(window.XLSX, wb, f.name);
+        pack = r.pack; warnings = r.warnings;
+      }
+    } catch (e) { input.value = ''; return toast(e.message || 'That file could not be read.', true); }
+    const qn = pack.questions.length, scored = pack.questions.filter((q) => q.meta && q.meta.w).length, m = pack.model || {};
+    App.modal.open({
+      title: 'Load this assessment?',
+      body: '<p><strong>' + esc(pack.name) + '</strong>' + (pack.version ? ' (version ' + esc(pack.version) + ')' : '') + '</p>' +
+        '<ul class="small"><li>' + qn + ' questions: ' + scored + ' scored with points for each option' + (qn - scored ? ', ' + (qn - scored) + ' not scored (experience grid or open answer)' : '') + '</li>' +
+        '<li>' + (pack.assessment.sections || []).length + ' sections, ' + pack.assessment.duration_min + ' minutes</li>' +
+        (m.areas ? '<li>' + m.areas.length + ' areas in ' + (m.groups || []).length + ' groups, bands: Emerging below ' + m.thresholds.emerging + '%, Strong above ' + m.thresholds.strong + '%</li>' : '') +
+        '<li>' + Object.keys(m.guidance || {}).length + ' areas with guidance text, ' + Object.keys(m.flags || {}).length + ' pattern flags, ' + (pack.tests || []).length + ' acceptance tests</li></ul>' +
+        (warnings.length ? '<div class="section-box small"><strong>Please check</strong><ul style="margin:.3rem 0 0;padding-left:1.1rem">' + warnings.slice(0, 6).map((w) => '<li>' + esc(w) + '</li>').join('') + '</ul></div>' : '') +
+        '<p>Questions already in the bank are reused, not copied. A <strong>draft</strong> assessment is created. Nothing is published until you do it.</p>',
+      actions: [
+        { label: 'Cancel', onClick: () => { input.value = ''; App.modal.close(); } },
+        { label: 'Load', kind: 'primary', onClick: (b) => App.busy(b, async () => {
+          try {
+            const r = await api('importPack', { pack: pack });
+            App.modal.close(); toast(r.questions_added + ' questions added, ' + r.questions_reused + ' reused. Draft created: set the dates, add instructions, run the acceptance test, then publish.');
+            location.hash = '#/assessments/' + r.assessment_id;
+          } catch (e) { App.modal.close(); toast(e.message, true); }
+          input.value = '';
+        }) }
+      ]
+    });
   }
 
   // ---------- editor ----------
@@ -97,7 +148,7 @@
 
       '<div class="panel"><h3>Schedule</h3><div class="grid3">' +
       fld('Window opens', '<input type="datetime-local" data-k="start_time" data-t="dt" value="' + App.toLocalInput(E.start_time) + '">', 'Time zone: ' + esc(tz)) +
-      fld('Window closes', '<input type="datetime-local" data-k="end_time" data-t="dt" value="' + App.toLocalInput(E.end_time) + '">', 'Candidates can begin between these two times.') +
+      fld('Window closes', '<input type="datetime-local" data-k="end_time" data-t="dt" value="' + App.toLocalInput(E.end_time) + '">', 'Participants can begin between these two times.') +
       fld('Duration (minutes)', '<input type="number" min="1" max="300" data-k="duration_min" value="' + esc(E.duration_min) + '">', 'Total time for the whole exam, not per question. The window must be at least this long.') + '</div></div>' +
 
       '<div class="panel"><h3>Scoring and exam rules</h3><div class="grid3">' +
@@ -122,17 +173,10 @@
 
       '<div class="panel"><div class="row"><button class="btn" id="a-check">Check question availability</button><button class="btn" id="a-preview">Preview a sample paper</button></div><div id="check-out" style="margin-top:.9rem"></div></div>' +
 
-      '<div class="panel"><fieldset ' + (locked ? 'disabled' : '') + ' style="border:0;padding:0;margin:0"><h3>Open enrollment</h3>' +
-      chk('open_enrollment', 'Anyone who signs in with a Google account can take this assessment (no list of emails needed)') +
-      '<div class="grid3">' + fld('Join code (optional)', '<div class="row"><input data-k="join_code" id="a-code" maxlength="20" style="text-transform:uppercase" value="' + esc(E.join_code) + '" placeholder="e.g. RYLA26"><button type="button" class="btn small" id="a-gencode">Make one</button></div>',
-        'Show this code on the screen or board. Students need it to begin, so only people in your room can start.') + '</div>' +
-      '<p class="muted small" style="margin:.2rem 0 0">Students sign in with any Gmail or school account, then enter their name, school and grade once. Each student gets one attempt.</p></fieldset></div>' +
-
-      '<div class="panel"><h3>Candidates</h3><div class="grid2">' +
-      fld('Email addresses', '<textarea id="a-emails" rows="6" placeholder="one per line">' + esc(E.emails) + '</textarea>', 'Only @' + esc(App.cfg.ALLOWED_DOMAIN) + ' accounts. People not yet in the system are added as candidates. Not needed when open enrollment is on.') +
-      fld('Attempts allowed each', '<input type="number" id="a-attempts" min="1" max="5" value="' + esc(E.attempts_allowed) + '">', 'You can grant a retake later.') + '</div>' +
-      '<button class="btn" id="a-savecand"' + (E.id && E.status !== 'archived' ? '' : ' disabled') + '>Save candidates</button>' +
-      (E.id ? '' : ' <span class="muted small">Save the draft first.</span>') + '</div>' +
+      '<div class="panel"><fieldset ' + (locked ? 'disabled' : '') + ' style="border:0;padding:0;margin:0"><h3>Participant access</h3>' +
+      '<p class="muted small" style="margin-top:0">Participants need no account and there is no list to maintain. On the first screen they enter the student\'s name, a parent\'s email address and mobile number, school and class, and the join code. Entering the same details again resumes the same student. Each student gets one attempt.</p>' +
+      '<div class="grid3">' + fld('Join code (optional)', '<div class="row"><input data-k="join_code" id="a-code" maxlength="20" style="text-transform:uppercase" value="' + esc(E.join_code) + '" placeholder="e.g. UWR26"><button type="button" class="btn small" id="a-gencode">Make one</button></div>',
+        'Show this code on the screen or board. Students need it to enter, so only people in your room can start.') + '</div></fieldset></div>' +
       '<div class="panel" id="vis-panel"></div>' +
       (E.id && (E.status === 'published' || E.status === 'closed') ? '<div class="panel" id="att-panel"><p class="muted">Loading attempts...</p></div><div class="panel" id="rep-panel"><p class="muted">Loading reports...</p></div>' : '');
 
@@ -209,9 +253,6 @@
     const pub = $('#a-publish'); if (pub) pub.onclick = () => confirmPublish();
     $('#a-check').onclick = (e) => App.busy(e.target, checkRules);
     $('#a-preview').onclick = (e) => App.busy(e.target, preview);
-    $('#a-emails').oninput = (e) => { E.emails = e.target.value; };
-    $('#a-attempts').oninput = (e) => { E.attempts_allowed = e.target.value; };
-    const sc = $('#a-savecand'); sc.onclick = () => App.busy(sc, saveCandidates);
   }
 
   function changeDuration() {
@@ -235,7 +276,6 @@
     $('#dur-in', body).value = E.duration_min;
   }
 
-  const emailList = () => E.emails.split(/[\s,;]+/).filter(Boolean);
   const sectionsPayload = () => E.sections.map((s) => ({ name: s.name, rules: s.rules.map((r) => Object.assign({}, r, { count: Number(r.count) })) }));
 
   function showError(msg) {
@@ -246,7 +286,7 @@
   }
   const clearError = () => { const el = $('#as-err'); if (el) el.hidden = true; };
 
-  /** Saves settings + sections (+ candidates). Returns true on success. */
+  /** Saves settings and sections. Returns true on success. */
   async function saveAll() {
     clearError();
     const payload = {
@@ -255,33 +295,22 @@
       pass_mark: Number(E.pass_mark), negative_marking: Number(E.negative_marking),
       shuffle_questions: E.shuffle_questions, shuffle_options: E.shuffle_options, max_violations: Number(E.max_violations),
       ai_grading: E.ai_grading, human_review_all: E.human_review_all, sections: sectionsPayload(),
-      open_enrollment: !!E.open_enrollment, join_code: String(E.join_code || '').trim().toUpperCase(),
+      open_enrollment: true, join_code: String(E.join_code || '').trim().toUpperCase(),
       proctoring: E.proctoring === 'off' ? 'off' : 'on', result_visibility: E.result_visibility || 'manual'
     };
     try {
       const hadId = !!E.id;
       const r = await api('saveAssessment', payload);
       E.id = r.id;
-      if (hadId || emailList().length) {
-        await api('setAssigned', { assessment_id: E.id, emails: emailList(), attempts_allowed: Number(E.attempts_allowed) });
-      }
       if (!hadId) { location.hash = '#/assessments/' + E.id; } else { await editorView(E.id); }
       return true;
     } catch (e) { showError(e.message); return false; }
   }
 
-  async function saveCandidates() {
-    clearError();
-    try {
-      const r = await api('setAssigned', { assessment_id: E.id, emails: emailList(), attempts_allowed: Number(E.attempts_allowed) });
-      toast(r.total + ' candidate(s) saved' + (r.new_users ? ', ' + r.new_users + ' new account(s) added.' : '.'));
-    } catch (e) { showError(e.message); }
-  }
-
   function confirmPublish() {
     App.modal.open({
       title: 'Publish this assessment?',
-      body: '<p>Candidates on the list can start between <strong>' + esc(fmtDate(E.start_time)) + '</strong> and <strong>' + esc(fmtDate(E.end_time)) + '</strong>. Settings and question rules are locked once published.</p>',
+      body: '<p>Anyone with the link (and the join code, if you set one) can enter their details and start between <strong>' + esc(fmtDate(E.start_time)) + '</strong> and <strong>' + esc(fmtDate(E.end_time)) + '</strong>. Settings and question rules are locked once published.</p>',
       actions: [
         { label: 'Cancel', onClick: () => App.modal.close() },
         { label: 'Publish', kind: 'primary', onClick: (b) => App.busy(b, async () => { App.modal.close(); await changeStatus('published', b, true); }) }
@@ -384,7 +413,7 @@
     r.rows.forEach((x) => { c[x.status] = (c[x.status] || 0) + 1; });
     const link = new URL('exam.html', location.href).href;
     box.innerHTML =
-      '<div class="row"><h3 class="grow" style="margin:0">Candidates and attempts</h3>' +
+      '<div class="row"><h3 class="grow" style="margin:0">Participants and attempts</h3>' +
       '<button class="btn small" id="att-refresh">Refresh</button><button class="btn small primary" id="att-process">Process submissions now</button></div>' +
       '<div class="row" style="margin-top:.6rem"><button class="btn small" id="att-exp-scores">Download scores (CSV)</button><button class="btn small" id="att-exp-questions">Download question-wise marks (CSV)</button><button class="btn small" id="att-exp-written">Download written answers (CSV)</button></div>' +
       '<p class="small muted" style="margin:.5rem 0">Candidate page: <a href="' + esc(link) + '" target="_blank" rel="noopener">' + esc(link) + '</a> &middot; refreshes every 20 seconds</p>' +
@@ -420,9 +449,9 @@
 
   // ---------- student report: who sees what, and when ----------
   const MODES = [
-    ['manual', 'Hidden until I release it', 'Students only see "Submitted". You release reports one by one (for example during the 1-to-1 session) or all at once.'],
+    ['manual', 'Hidden until I release it', 'Students only see "Submitted". You release reports one at a time or all together.'],
     ['summary', 'Score and level straight away', 'Students see their score and level right after submitting. The full report, with skill areas and next steps, appears when you release it.'],
-    ['instant', 'Full report straight away', 'Students see the whole report as soon as it is marked, a few seconds after they submit.']
+    ['instant', 'Full report straight away', 'Students see the whole report as soon as it is marked.']
   ];
   const MODE_NAME = { manual: 'Hidden until released', summary: 'Score and level only, full report on release', instant: 'Full report at once' };
 
@@ -430,12 +459,16 @@
     const box = $('#vis-panel');
     if (!box) return;
     const off = E.status === 'archived';
+    const rd = isReadiness();
     box.innerHTML = '<h3>Student report</h3>' +
-      '<p class="muted small" style="margin-top:0">Each student gets a readiness report: an overall level, a score for each section (skill area) and suggested next steps. You can change when they see it at any time, even while the assessment is running.</p>' +
+      (rd ? '<p class="muted small" style="margin-top:0">Each student gets an AI readiness report: bands for three groups and six areas, how they think, topics to revisit, their interests and goal, and the action plan and note the guide writes. Reports stay hidden until you release them, so the guide can review each one first. You can change this at any time.</p>'
+          : '<p class="muted small" style="margin-top:0">Each student gets a readiness report: an overall level, a score for each section (skill area) and suggested next steps. You can change when they see it at any time, even while the assessment is running.</p>') +
       MODES.map((m) => '<label class="check" style="display:block;margin-bottom:.55rem"><input type="radio" name="vis" value="' + m[0] + '"' + (E.result_visibility === m[0] ? ' checked' : '') + (off ? ' disabled' : '') + '> <strong>' + esc(m[1]) + '</strong><div class="muted small" style="margin:.1rem 0 0 1.5rem">' + esc(m[2]) + '</div></label>').join('') +
-      '<div class="row" style="margin-top:.8rem"><button type="button" class="btn small" id="rs-edit"' + (E.id && !off ? '' : ' disabled') + '>Edit report wording and levels</button>' +
-      '<button type="button" class="btn small" id="rs-prev">Preview a sample report</button>' +
-      (E.id ? '' : '<span class="muted small">Save the draft first to edit the wording.</span>') + '</div>';
+      (rd ? '<div class="row" style="margin-top:.8rem"><button type="button" class="btn small primary" id="rs-accept"' + (E.id ? '' : ' disabled') + '>Run the acceptance test</button>' +
+            '<span class="muted small">Checks the scoring against the three answer sets in the assessment pack. Run it before the first session.</span></div>'
+        : '<div class="row" style="margin-top:.8rem"><button type="button" class="btn small" id="rs-edit"' + (E.id && !off ? '' : ' disabled') + '>Edit report wording and levels</button>' +
+          '<button type="button" class="btn small" id="rs-prev">Preview a sample report</button>' +
+          (E.id ? '' : '<span class="muted small">Save the draft first to edit the wording.</span>') + '</div>');
     $$('input[name="vis"]', box).forEach((r) => (r.onchange = async () => {
       E.result_visibility = r.value;
       if (!E.id) return;
@@ -445,11 +478,12 @@
         if ($('#rep-panel')) loadReports();
       } catch (e) { toast(e.message, true); }
     }));
+    if (rd) { $('#rs-accept').onclick = () => acceptanceModal(); return; }
     $('#rs-edit').onclick = () => reportSettings(JSON.parse(JSON.stringify(E.report || { title: '', subtitle: '', footer: '', bands: { strong: 70, developing: 40 }, levels: [] })));
     $('#rs-prev').onclick = () => previewSample(E.report, null);
   }
 
-  /** A made-up student, so the wording and levels can be judged before anyone sits the assessment. */
+  /** Sample data, so the wording and levels can be checked before anyone sits the assessment. */
   function sampleReport(c) {
     const fallback = ['Skill area one', 'Skill area two', 'Skill area three', 'Skill area four'];
     const names = E.sections.map((s) => s.name).filter(Boolean).slice(0, 6);
@@ -477,7 +511,7 @@
     window.Report.ensureStyle();
     const rep = sampleReport(cfg || E.report || {});
     App.modal.open({
-      title: 'Sample report (made-up student)', wide: true, body: window.Report.html(rep),
+      title: 'Sample report', wide: true, body: window.Report.html(rep),
       actions: (back ? [{ label: 'Back to wording', onClick: () => back() }] : []).concat([
         { label: 'Close', kind: back ? '' : 'primary', onClick: () => App.modal.close() }
       ])
@@ -551,7 +585,15 @@
   function filteredRows() {
     const q = repFilter.trim().toLowerCase();
     if (!R) return [];
-    return !q ? R.rows : R.rows.filter((r) => [r.student.name, r.student.email, r.student.school, r.student.grade, r.level.label].join(' ').toLowerCase().indexOf(q) >= 0);
+    return R.rows.filter((r) => {
+      if (q && [r.student.name, mailOf(r.student), r.student.school, r.student.grade, r.parent_phone, r.level.label].join(' ').toLowerCase().indexOf(q) < 0) return false;
+      if (R.readiness && repStatus) {
+        const g = r.guide_summary || {};
+        if (repStatus === 'open') return !g.reviewed;
+        return g.status === repStatus;
+      }
+      return true;
+    });
   }
 
   function drawReports() {
@@ -563,47 +605,87 @@
       '<p class="small muted" style="margin:.4rem 0">Students currently see: <strong>' + esc(MODE_NAME[mode]) + '</strong>. Change this in the Student report panel above. ' +
       R.rows.length + ' report' + (R.rows.length === 1 ? '' : 's') + ' ready' + (R.in_progress ? ', ' + R.in_progress + ' still taking the assessment' : '') + '.</p>' +
       (R.waiting ? '<p class="small" style="color:var(--warn)">' + R.waiting + ' submitted attempt' + (R.waiting === 1 ? ' is' : 's are') + ' still being marked. Press Process submissions above, or refresh in a minute.</p>' : '') +
+      '<div class="section-box" style="margin:.7rem 0"><label class="check"><input type="checkbox" id="em-auto"' + (R.auto_email ? ' checked' : '') + (R.email_quota === null && !R.auto_email ? ' disabled' : '') + '> <strong>Email each report automatically as soon as it is ready</strong></label>' +
+      '<p class="muted small" style="margin:.35rem 0 0 1.6rem">When on, every participant gets their report by email within about a minute of it being marked, with nobody pressing a button. When off, you send reports yourself with Email reports below.</p>' +
+      '<p class="small" id="em-auto-status" style="margin:.35rem 0 .2rem 1.6rem"></p>' +
+      '<div style="margin-left:1.6rem"><button class="btn small ghost" id="em-msg-edit">Edit opening message</button></div></div>' +
       '<div class="row" style="margin:.5rem 0"><button class="btn small primary" id="rp-relall"' + (R.rows.length ? '' : ' disabled') + '>Release all to students</button>' +
       '<button class="btn small" id="rp-hideall"' + (R.rows.length ? '' : ' disabled') + '>Hide all again</button>' +
       '<button class="btn small" id="rp-csv"' + (R.rows.length ? '' : ' disabled') + '>Download summary (CSV)</button>' +
-      '<button class="btn small" id="rp-pdf"' + (R.rows.length ? '' : ' disabled') + '>Download all reports (PDF)</button></div>' +
-      '<div class="field" style="max-width:20rem"><input id="rp-filter" type="search" placeholder="Find a student, school or level" value="' + esc(repFilter) + '" aria-label="Find a student"></div>' +
+      '<button class="btn small" id="rp-pdf"' + (R.rows.length ? '' : ' disabled') + '>Download all reports (PDF)</button>' +
+      '<button class="btn small primary" id="rp-mail"' + (R.rows.length ? '' : ' disabled') + '>Email reports</button></div>' +
+      (R.readiness ? readinessCounts() : '') +
+      '<div class="row"><div class="field" style="max-width:20rem;flex:1"><input id="rp-filter" type="search" placeholder="Find a student, school or band" value="' + esc(repFilter) + '" aria-label="Find a student"></div>' +
+      (R.readiness ? '<div class="field" style="max-width:16rem"><select id="rp-status" aria-label="Filter by status">' + [['', 'All students'], ['Reliable', 'Reliable'], ['Provisional', 'Provisional'], ['Not issued', 'Not issued'], ['open', 'Guide has not reviewed']].map((o) => '<option value="' + o[0] + '"' + (repStatus === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></div>' : '') + '</div>' +
       '<div id="rp-table"></div>' +
       '<p class="muted small" style="margin-top:.6rem">Reports are built from the auto-marked questions. For a PDF, the print window opens: choose "Save as PDF" as the destination.</p>';
 
     $('#rp-refresh').onclick = (e) => App.busy(e.target, loadReports);
     $('#rp-csv').onclick = () => downloadSummary();
     $('#rp-pdf').onclick = () => {
-      const rows = filteredRows();
+      const rows = filteredRows().filter((r) => r.issued !== false);   // a report held for review is never printed
       if (!rows.length) return toast('Nothing to print.', true);
       if (rows.length > 40) toast('Preparing ' + rows.length + ' pages. The print window may take a moment.');
       window.Report.ensureStyle();
       window.Report.print(rows, (R.assessment.title || 'Assessment') + ' - reports');
     };
+    $('#rp-mail').onclick = () => emailModal(null);
+    drawAutoStatus();
+    $('#em-auto').onchange = (e) => toggleAuto(e.target);
+    $('#em-msg-edit').onclick = () => editEmailMessage();
     $('#rp-relall').onclick = () => confirmRelease(null, true);
     $('#rp-hideall').onclick = () => confirmRelease(null, false);
     $('#rp-filter').oninput = (e) => { repFilter = e.target.value; drawReportRows(); };
+    if ($('#rp-status')) $('#rp-status').onchange = (e) => { repStatus = e.target.value; drawReportRows(); };
     drawReportRows();
+  }
+
+  /** The line of counts above the readiness table. */
+  function readinessCounts() {
+    const c = { Reliable: 0, Provisional: 0, 'Not issued': 0, open: 0 };
+    R.rows.forEach((r) => { const g = r.guide_summary || {}; c[g.status] = (c[g.status] || 0) + 1; if (!g.reviewed) c.open++; });
+    return '<p class="small" style="margin:.4rem 0">' + statusBadge('Reliable') + ' ' + c.Reliable + ' &nbsp; ' + statusBadge('Provisional') + ' ' + c.Provisional + ' &nbsp; ' + statusBadge('Not issued') + ' ' + c['Not issued'] +
+      ' &nbsp; <span class="muted">Guide has not reviewed: ' + c.open + '</span></p>';
   }
 
   function drawReportRows() {
     const rows = filteredRows(), el = $('#rp-table');
     if (!el) return;
-    el.innerHTML = rows.length
-      ? '<div class="table-wrap"><table><thead><tr><th>Student</th><th>School, grade</th><th>Score</th><th>Level</th><th>Skill areas</th><th>Student sees</th><th></th></tr></thead><tbody>' +
+    const where = (s) => [s.grade ? (/^\d+$/.test(s.grade) ? 'Class ' + s.grade : s.grade) : '', s.school, s.designation].filter(Boolean).join(', ');
+    const emailCell = (r) => '<td class="small" style="white-space:nowrap">' + (r.emailed_at ? '<span class="badge ok">Sent</span><div class="muted small">' + esc(fmtDate(r.emailed_at)) + '</div>' : r.email_error ? '<span class="badge bad">Failed</span><div class="muted small" style="white-space:normal;max-width:12rem">' + esc(r.email_error) + (r.email_tries >= (R.email_max_tries || 3) ? ' (stopped trying; use Email to retry)' : '') + '</div>' : '<span class="muted">-</span>') + '</td>';
+    let html;
+    if (!rows.length) html = '<p class="muted">' + (R.rows.length ? 'No student matches that search.' : 'No finished attempts yet. Reports appear here as students submit.') + '</p>';
+    else if (R.readiness) {
+      html = '<div class="table-wrap"><table><thead><tr><th>Student</th><th>Overall</th><th>Status</th><th>Areas</th><th>Progress</th><th>Actions</th></tr></thead><tbody>' +
         rows.map((r) => {
-          const s = r.student, where = [s.grade ? (/^\d+$/.test(s.grade) ? 'Grade ' + s.grade : s.grade) : '', s.school, s.designation].filter(Boolean).join(', ');
-          return '<tr><td>' + esc(s.name || s.email) + '<div class="muted small">' + esc(s.name ? s.email : '') + '</div></td><td>' + esc(where || '-') + '</td>' +
+          const s = r.student, g = r.guide_summary || {};
+          return '<tr><td><strong>' + esc(s.name || mailOf(s)) + '</strong><div class="muted small">' + esc(s.name ? mailOf(s) : '') + '</div><div class="small">' + esc(where(s) || '-') + '</div><div class="mono small muted">' + esc(r.parent_phone || '') + '</div></td>' +
+            '<td style="white-space:nowrap"><strong style="font-size:1.1rem">' + r.pct + '%</strong><div>' + bandBadge(r.level.label) + '</div></td>' +
+            '<td style="min-width:11rem">' + statusBadge(g.status || 'Reliable') + (g.reasons && g.reasons[0] ? '<div class="muted small" style="white-space:normal">' + esc(g.reasons[0]) + (g.reasons.length > 1 ? ' (+' + (g.reasons.length - 1) + ' more)' : '') + '</div>' : '') + (g.flags ? '<div class="muted small">' + g.flags + ' pattern flag' + (g.flags === 1 ? '' : 's') + '</div>' : '') + '</td>' +
+            '<td class="small"><div style="display:grid;grid-template-columns:repeat(3,max-content);gap:.25rem .3rem">' + (r.sections.length ? r.sections.map((x) => '<span class="badge ' + (x.unreliable ? '' : x.band === 'strong' ? 'ok' : x.band === 'developing' ? 'info' : 'warn') + '" title="' + esc(x.name + ': ' + x.band_text) + '">' + esc(x.code) + ' ' + (x.unreliable ? '?' : x.pct + '%') + '</span>').join('') : '<span class="muted">-</span>') + '</div></td>' +
+            '<td class="small"><div style="display:grid;gap:.25rem;justify-items:start"><span>Guide: ' + (g.reviewed ? '<span class="badge ok">Reviewed</span>' : '<span class="badge warn">Open</span>') + '</span><span>Student sees: ' + visBadge(r) + '</span><span>Email: ' +
+              (r.emailed_at ? '<span class="badge ok">Sent</span>' : r.email_error ? '<span class="badge bad" title="' + esc(r.email_error) + '">Failed</span>' : '<span class="muted">not sent</span>') + '</span></div></td>' +
+            '<td><div style="display:flex;flex-wrap:wrap;gap:.3rem;min-width:8.5rem"><button class="btn small primary" data-guide="' + esc(r.attempt_id) + '">Guide view</button><button class="btn small" data-view="' + esc(r.attempt_id) + '">Report</button>' +
+            '<button class="btn small" data-mail="' + esc(r.attempt_id) + '">Email</button><button class="btn small" data-rel="' + esc(r.attempt_id) + '" data-to="' + (r.released ? 'hide' : 'show') + '">' + (r.released ? 'Hide' : 'Release') + '</button></div></td></tr>';
+        }).join('') + '</tbody></table></div>';
+    } else {
+      html = '<div class="table-wrap"><table><thead><tr><th>Student</th><th>School, class</th><th>Parent mobile</th><th>Score</th><th>Level</th><th>Skill areas</th><th>Student sees</th><th>Emailed</th><th></th></tr></thead><tbody>' +
+        rows.map((r) => {
+          const s = r.student;
+          return '<tr><td>' + esc(s.name || mailOf(s)) + '<div class="muted small">' + esc(s.name ? mailOf(s) : '') + '</div></td><td>' + esc(where(s) || '-') + '</td><td class="mono" style="white-space:nowrap">' + esc(r.parent_phone || '-') + '</td>' +
             '<td class="mono" style="white-space:nowrap">' + (Math.round(r.score * 100) / 100) + ' / ' + esc(r.max) + '<div class="muted small">' + r.pct + '%</div></td>' +
             '<td><strong>' + esc(r.level.label) + '</strong></td>' +
             '<td class="small">' + r.sections.map((x) => '<div style="white-space:nowrap">' + esc(x.name) + ' <strong>' + x.pct + '%</strong></div>').join('') + '</td>' +
-            '<td>' + visBadge(r) + '</td>' +
-            '<td style="white-space:nowrap"><button class="btn small" data-view="' + esc(r.attempt_id) + '">View</button> ' +
+            '<td>' + visBadge(r) + '</td>' + emailCell(r) +
+            '<td style="white-space:nowrap"><button class="btn small" data-view="' + esc(r.attempt_id) + '">View</button> <button class="btn small" data-mail="' + esc(r.attempt_id) + '">Email</button> ' +
             '<button class="btn small" data-rel="' + esc(r.attempt_id) + '" data-to="' + (r.released ? 'hide' : 'show') + '">' + (r.released ? 'Hide' : 'Release') + '</button></td></tr>';
-        }).join('') + '</tbody></table></div>'
-      : '<p class="muted">' + (R.rows.length ? 'No student matches that search.' : 'No finished attempts yet. Reports appear here as students submit.') + '</p>';
+        }).join('') + '</tbody></table></div>';
+    }
+    el.innerHTML = html;
+    $$('[data-guide]', el).forEach((b) => (b.onclick = () => guideModal(b.dataset.guide)));
     $$('[data-view]', el).forEach((b) => (b.onclick = () => viewReport(R.rows.find((r) => r.attempt_id === b.dataset.view))));
     $$('[data-rel]', el).forEach((b) => (b.onclick = () => App.busy(b, () => setReleased([b.dataset.rel], b.dataset.to === 'show'))));
+    $$('[data-mail]', el).forEach((b) => (b.onclick = () => emailModal([b.dataset.mail])));
   }
 
   async function setReleased(ids, released) {
@@ -629,11 +711,241 @@
     });
   }
 
+  // ---------- emailing reports ----------
+  const MAIL_DEFAULT = 'Thank you for taking part in the AI Skill Assessment. Here is the report for {name}.';
+
+  /** The one-line status under the automatic emailing switch. */
+  function drawAutoStatus() {
+    const el = $('#em-auto-status');
+    if (!el) return;
+    const q = R.email_quota, pend = R.email_pending || 0, auto = R.auto_email;
+    const stuck = R.rows.filter((r) => !r.emailed_at && r.email_tries >= (R.email_max_tries || 3)).length;
+    let t = '', bad = false;
+    if (q === null) { t = 'Email is not set up yet. In the Apps Script editor, run the authorize function once, then press Refresh.'; bad = true; }
+    else if (auto) {
+      if (!pend) t = 'On. Every finished report has been emailed. New ones go out within about a minute of being marked.';
+      else if (q <= 0) t = 'On. Today\'s daily limit is used up. ' + pend + ' report' + (pend === 1 ? ' is' : 's are') + ' waiting and will go out automatically after the limit resets.';
+      else t = 'On. ' + pend + ' report' + (pend === 1 ? ' is' : 's are') + ' waiting and being sent now (up to 15 a minute).' + (pend > q ? ' The daily limit allows ' + q + ' more today; the other ' + (pend - q) + ' will follow automatically after it resets.' : '');
+    } else {
+      t = pend ? 'Off. ' + pend + ' report' + (pend === 1 ? ' is' : 's are') + ' not emailed yet. Use Email reports to send ' + (pend === 1 ? 'it' : 'them') + '.' + (q !== null && pend > q ? ' The daily limit allows ' + q + ' more today.' : '') : 'Off. Every finished report has been emailed.';
+    }
+    if (stuck) t += ' ' + stuck + ' could not be emailed after several tries (see the Emailed column).';
+    el.textContent = t; el.style.color = bad ? 'var(--bad)' : '';
+  }
+
+  /** Switch automatic emailing on (after a confirmation) or off. */
+  function toggleAuto(box) {
+    const want = box.checked;
+    const apply = async (b) => {
+      try {
+        const r = await api('setAutoEmail', { assessment_id: E.id, enabled: want });
+        R.auto_email = r.auto_email; R.email_quota = r.quota;
+        toast(want ? 'Automatic emailing is on.' + (r.sent_now ? ' ' + r.sent_now + ' sent so far.' : '') : 'Automatic emailing is off.');
+      } catch (e) { box.checked = !want; toast(e.message, true); }
+      await loadReports();
+    };
+    if (!want) { apply(); return; }
+    const pend = R.email_pending || 0, q = R.email_quota;
+    box.checked = false;   // only tick it once the admin confirms
+    App.modal.open({
+      title: 'Turn on automatic emailing?',
+      body: '<p>Every participant\'s report will be emailed as soon as it has been marked, to the parent\'s email address typed at the start, from the account that runs this system. Nobody has to press a button.</p>' +
+        '<p>' + (pend ? '<strong>' + pend + ' finished report' + (pend === 1 ? ' has' : 's have') + ' not been emailed yet</strong> and will be sent now (up to 15 a minute).' : 'No finished report is waiting right now.') + '</p>' +
+        (q !== null && pend > q ? '<p style="color:var(--warn)">Google\'s daily limit leaves room for ' + q + ' more today. The other ' + (pend - q) + ' will wait and go out automatically after the limit resets.</p>' : '') +
+        '<p class="muted small">Emails cannot be taken back. You can switch this off at any time, and send a test to yourself first from Email reports.</p>',
+      actions: [
+        { label: 'Cancel', onClick: () => App.modal.close() },
+        { label: 'Turn on', kind: 'primary', onClick: (b) => App.busy(b, async () => { box.checked = true; await apply(); App.modal.close(); }) }
+      ]
+    });
+  }
+
+  /** Edit the opening message used by automatic emails (and offered when sending by hand). */
+  function editEmailMessage() {
+    const body = App.modal.open({
+      title: 'Opening message',
+      body: '<p class="muted small" style="margin-top:0">This appears at the top of every report email. {name}, {class} and {school} are filled in for each student.</p>' +
+        '<div class="field"><textarea id="em-text" rows="4" maxlength="600">' + esc(R.email_message || MAIL_DEFAULT) + '</textarea></div><p id="em-text-err" class="error" role="alert" hidden></p>',
+      actions: [
+        { label: 'Cancel', onClick: () => App.modal.close() },
+        { label: 'Use the standard message', onClick: (b) => App.busy(b, async () => { try { await api('setAutoEmail', { assessment_id: E.id, message: '' }); R.email_message = ''; toast('Standard message restored.'); App.modal.close(); } catch (e) { const x = $('#em-text-err', body); x.textContent = e.message; x.hidden = false; } }) },
+        { label: 'Save', kind: 'primary', onClick: (b) => App.busy(b, async () => {
+          try { const r = await api('setAutoEmail', { assessment_id: E.id, message: $('#em-text', body).value }); R.email_message = r.email_message; toast('Opening message saved.'); App.modal.close(); }
+          catch (e) { const x = $('#em-text-err', body); x.textContent = e.message; x.hidden = false; }
+        }) }
+      ]
+    });
+  }
+
+  /** ids: attempt ids to email, or null to choose from the options in the window. */
+  function emailModal(only) {
+    if (!R) return;
+    const rows = R.rows, unsent = rows.filter((r) => !r.emailed_at), shown = filteredRows(), quota = R.email_quota;
+    const options = only
+      ? [['ids', only.length === 1 ? 'This report only' : only.length + ' selected reports']]
+      : [['unsent', 'Reports not emailed yet (' + unsent.length + ')'], ['all', 'Every report (' + rows.length + '), including ones already emailed']]
+        .concat(repFilter.trim() ? [['shown', 'Students shown in the table (' + shown.length + ')']] : []);
+    let armed = false, done = false;
+    const pick = () => {
+      const v = ($('input[name=em-who]:checked', body) || {}).value;
+      const list = v === 'ids' ? rows.filter((r) => only.indexOf(r.attempt_id) >= 0) : v === 'all' ? rows : v === 'shown' ? shown : unsent;
+      return list.slice().sort((x, y) => (x.submitted_at || 0) - (y.submitted_at || 0)).map((r) => r.attempt_id);   // earliest finishers first
+    };
+    const quotaLine = quota === null
+      ? '<p class="error small">Email is not set up yet. In the Apps Script editor, run the <strong>authorize</strong> function once, then reopen this window.</p>'
+      : '<p class="muted small">This account can still send <strong>' + quota + '</strong> emails today (Google\'s daily limit).</p>';
+    const body = App.modal.open({
+      title: 'Email reports', wide: true,
+      body: (R.auto_email ? '<p class="small" style="margin-top:0"><span class="badge info">Automatic emailing is on</span> New reports go out by themselves. Use this window to resend a report or to send to particular people.</p>' : '') +
+        '<p class="muted small" style="margin-top:0">Each student\'s report goes to the parent\'s email address typed at the start, with the student\'s name and their own report. The parent mobile number is never included. Replies go to your address.</p>' +
+        '<div class="field"><label>Send to</label>' + options.map((o, i) => '<label class="check" style="margin-bottom:.35rem"><input type="radio" name="em-who" value="' + o[0] + '"' + (i === 0 ? ' checked' : '') + '> ' + esc(o[1]) + '</label>').join('') + '</div>' +
+        '<div class="field"><label for="em-msg">Opening message</label><textarea id="em-msg" rows="3" maxlength="600">' + esc(R.email_message || MAIL_DEFAULT) + '</textarea>' +
+        '<p class="hint">{name}, {class} and {school} are filled in for each student. Leave it empty to use the standard message.</p></div>' +
+        quotaLine + '<p id="em-note" class="small" style="color:var(--warn)"></p><p id="em-status" class="small" role="status" aria-live="polite"></p><div id="em-fail"></div>',
+      actions: [
+        { label: 'Close', onClick: () => App.modal.close() },
+        { label: 'Send a test to me', onClick: (b) => App.busy(b, async () => {
+          if (done) return say('Close this window and open it again to send more.', true);
+          const ids = pick(); if (!ids.length) return say('Nothing to send.', true);
+          try { const r = await api('emailReports', { assessment_id: E.id, attempt_ids: ids.slice(0, 1), message: $('#em-msg', body).value, test: true });
+            R.email_quota = r.quota_left; say(r.sent ? 'Test email sent to ' + (App.user.email || 'you') + '. Check your inbox (and spam).' : 'The test email could not be sent: ' + (r.failed[0] ? r.failed[0].error : 'unknown error'), !r.sent);
+          } catch (e) { say(e.message, true); }
+        }) },
+        { label: 'Send emails', kind: 'primary', onClick: (b) => App.busy(b, async () => {
+          if (done) return say('Close this window and open it again to send more.', true);
+          let ids = pick(), n = ids.length, later = 0;
+          const cap = R.email_quota;
+          if (!n) return say('There is nobody to send to.', true);
+          if (cap !== null && cap <= 0) return say('No emails are left today for this account. Reports that are not emailed yet stay in the list: send them after the daily limit resets, or turn on automatic emailing and they will go out by themselves.', true);
+          if (cap !== null && n > cap) { later = n - cap; ids = ids.slice(0, cap); n = cap; }   // send what the limit allows, leave the rest unsent
+          if (!armed) {
+            armed = true;
+            return say('This will send ' + n + ' email' + (n === 1 ? '' : 's') + (later ? '. Google\'s daily limit leaves room for ' + cap + ' today, so the other ' + later + ' stay under "not emailed yet" and can be sent after the limit resets' : '') + '. Press "Send emails" again to confirm. Sent emails cannot be taken back.');
+          }
+          armed = false; let sent = 0, failed = [];
+          try {
+            for (let i = 0; i < ids.length; i += 25) {
+              say('Sending ' + Math.min(i + 25, n) + ' of ' + n + '...');
+              const r = await api('emailReports', { assessment_id: E.id, attempt_ids: ids.slice(i, i + 25), message: $('#em-msg', body).value });
+              sent += r.sent; failed = failed.concat(r.failed); R.email_quota = r.quota_left;
+            }
+          } catch (e) { failed.push({ email: '', error: e.message }); }
+          say('Sent ' + sent + ' of ' + n + (failed.length ? '. ' + failed.length + ' could not be sent.' : '.') + ' To send to anyone else, close this window and open it again.', failed.length > 0);
+          // the counts above are out of date now, so lock the send buttons rather than risk emailing someone twice
+          done = true;
+          setTimeout(() => $$('#modal-foot button', document).forEach((x, i) => { if (i > 0) x.disabled = true; }), 60);
+          if (failed.length) $('#em-fail', body).innerHTML = '<div class="table-wrap"><table><thead><tr><th>Email</th><th>Problem</th></tr></thead><tbody>' + failed.map((f) => '<tr><td>' + esc(f.email || '-') + '</td><td>' + esc(f.error) + '</td></tr>').join('') + '</tbody></table></div>';
+          loadReports();
+        }) }
+      ]
+    });
+    const say = (m, bad) => { const el = $('#em-status', body); el.textContent = m; el.className = 'small' + (bad ? ' error' : ''); };
+    // tell the admin before they press anything when the choice is bigger than today's limit
+    const note = () => {
+      const n = pick().length, cap = R.email_quota, el = $('#em-note', body);
+      el.textContent = cap !== null && n > cap ? (cap > 0 ? 'You chose ' + n + ' but the daily limit allows ' + cap + ' more today. The first ' + cap + ' to finish will be sent; the other ' + (n - cap) + ' will wait.' : 'The daily limit is used up. Nothing more can be sent until it resets.') : '';
+    };
+    note(); body.addEventListener('change', note);
+    body.addEventListener('change', () => { armed = false; });
+    body.addEventListener('input', () => { armed = false; });
+    if (quota === null) $$('#modal-foot button.primary, #modal-foot button:nth-child(2)').forEach((x) => (x.disabled = true));
+  }
+
+  // ---------- AI readiness: guide view, status, acceptance test ----------
+  const bandBadge = (band, unreliable) => '<span class="badge ' + (unreliable ? '' : band === 'Strong' ? 'ok' : band === 'Developing' ? 'info' : 'warn') + '">' + esc(unreliable ? '?' : band) + '</span>';
+  const statusBadge = (st) => '<span class="badge ' + (st === 'Reliable' ? 'ok' : st === 'Provisional' ? 'warn' : 'bad') + '">' + esc(st) + '</span>';
+
+  /** One student's guide view: every result, flag and answer, and the guide's own plan and note. */
+  async function guideModal(attemptId) {
+    let g;
+    try { g = await api('getGuideView', { assessment_id: E.id, attempt_id: attemptId }); } catch (e) { return toast(e.message, true); }
+    const s = g.student, where = [s.grade ? (/^\d+$/.test(s.grade) ? 'Class ' + s.grade : s.grade) : '', s.school].filter(Boolean).join(', ');
+    const sv = g.guide || {};
+    const topicsPicked = (sv.topics && sv.topics.length ? sv.topics : g.auto_topics.map((t) => t.no));
+    const rowT = (label, o, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + label + '</td><td class="mono">' + o.score + ' / ' + o.max + '</td><td class="mono">' + o.pct + '%</td><td>' + bandBadge(o.band, o.unreliable) + '</td></tr>';
+    const byCode = {};
+    g.areas.forEach((a) => { byCode[a.code] = a; });
+    const resultRows = rowT('<strong>Overall AI readiness</strong>', g.overall) + g.groups.map((gr) => rowT('<strong>' + esc(gr.name) + '</strong>', gr) +
+      gr.areas.map((c) => rowT('&nbsp;&nbsp;&nbsp;' + esc(byCode[c].name) + (byCode[c].unreliable ? ' <span class="muted small">(unanswered items)</span>' : ''), byCode[c])).join('')).join('') +
+      (g.core ? rowT('Core reasoning', g.core) + rowT('Advanced reasoning', g.adv) : '');
+    const ck = g.checks;
+    const flagList = [];
+    const F = g.flags, FT = g.flagText || {};
+    const addFlag = (code, extra) => flagList.push('<li><strong>' + code + ' ' + esc((FT[code] || {}).name || '') + '</strong>' + (extra ? ': ' + esc(extra) : '') + '<div class="muted small">' + esc((FT[code] || {}).means || '') + ' <em>What to do:</em> ' + esc((FT[code] || {}).do || '') + '</div></li>');
+    if (F.P1) addFlag('P1', 'Core ahead of Advanced by ' + g.gap); if (F.P2) addFlag('P2', 'Advanced ahead of Core by ' + (-g.gap));
+    if (F.P3.length) addFlag('P3', F.P3.join(', ')); if (F.P4.length) addFlag('P4', F.P4.join(', ')); if (F.P5.length) addFlag('P5', F.P5.join(', ')); if (F.P6.length) addFlag('P6', F.P6.join(', '));
+    if (F.P7 !== 'None') addFlag('P7', F.P7); if (F.P8 !== 'No') addFlag('P8', F.P8);
+    const guidance = Object.keys(g.guidance || {}).map((c) => { const x = g.guidance[c]; return '<details style="margin:.3rem 0"><summary><strong>' + esc(x.name) + '</strong> ' + bandBadge(x.band) + '</summary>' + (x.text ?
+      '<p class="small"><strong>What it may mean:</strong> ' + esc(x.text.means) + '</p><p class="small"><strong>What to say:</strong> ' + esc(x.text.say) + '</p><p class="small"><strong>Recommended next steps:</strong> ' + esc(x.text.next) + '</p><p class="small"><strong>Check the questions:</strong> ' + esc(x.text.check) + '</p>' : '') + '</details>'; }).join('');
+    const sugg = (label, items) => items.length ? '<div class="small muted" style="margin:.1rem 0 .5rem">Suggestions: ' + items.map((t, i) => '<button type="button" class="btn small ghost" data-use="' + label + '" data-i="' + i + '" title="' + esc(t) + '">Use: ' + esc(t.length > 48 ? t.slice(0, 46) + '...' : t) + '</button>').join(' ') + '</div>' : '';
+    const needsCode = g.areas.filter((a) => g.ranking.needs.indexOf(a.name) >= 0).map((a) => a.code), strongCode = g.areas.filter((a) => g.ranking.strongest.indexOf(a.name) >= 0).map((a) => a.code);
+    // suggestions come from the guideline's own "recommended next steps" for the student's band in each area
+    const stepsFor = (codes) => codes.map((c) => g.guidance[c] && g.guidance[c].text && g.guidance[c].text.next).filter(Boolean);
+    const monthSug = stepsFor(needsCode), stretchSug = stepsFor(strongCode);
+    const ta = (id, label, v, sg, hint) => '<div class="field"><label for="' + id + '">' + label + '</label><textarea id="' + id + '" rows="2" maxlength="600">' + esc(v || '') + '</textarea>' + (hint ? '<p class="hint">' + hint + '</p>' : '') + sg + '</div>';
+
+    const body = App.modal.open({
+      title: 'Guide view: ' + (s.name || mailOf(s)), wide: true,
+      body: '<div class="row" style="margin-bottom:.3rem"><div class="grow"><strong>' + esc(s.name || mailOf(s)) + '</strong> <span class="muted small">' + esc(where) + '</span></div>' + statusBadge(g.status) + '</div>' +
+        '<p class="small muted" style="margin:.1rem 0 .4rem">Time taken ' + (g.minutes === null ? 'unknown' : g.minutes + ' min') + '. Items answered ' + g.position.answered + ' of ' + g.answers.length + '. Most-used on-screen position: ' + g.position.mostUsed + ' of ' + g.position.answered + '.</p>' +
+        (g.reasons.length ? '<div class="section-box" style="margin-bottom:.6rem"><strong class="small">Why the status is ' + esc(g.status) + '</strong><ul class="small" style="margin:.3rem 0 0;padding-left:1.1rem">' + g.reasons.map((x) => '<li>' + esc(x) + '</li>').join('') +
+          (g.similar && g.similar.length ? '<li>Similar answers to: ' + g.similar.map((x) => esc(x.with) + ' (' + x.same + ' of ' + g.answers.length + ' the same)').join(', ') + '. Do not accuse anyone: ask each student to explain two answers.</li>' : '') + '</ul></div>' : '') +
+        '<h3 style="margin:.8rem 0 .3rem">Results</h3><div class="table-wrap"><table><thead><tr><th>Area</th><th>Score</th><th>%</th><th>Band</th></tr></thead><tbody>' + resultRows + '</tbody></table></div>' +
+        '<p class="small muted" style="margin:.4rem 0">Consistency checks: items added one by one ' + ck.a + ', three groups ' + ck.b + ', Core + Advanced ' + ck.c + '. ' + (ck.ok ? 'All equal.' : '<strong class="error">They differ: the report is not issued.</strong>') + (g.core ? ' Thinking gap (Core minus Advanced): ' + g.gap + ', ' + esc(g.gapLabel) + '.' : '') + '</p>' +
+        '<p class="small" style="margin:.2rem 0"><strong>Strongest:</strong> ' + (g.ranking.even ? 'Even profile (no ranking)' : esc(g.ranking.strongest.join(', ') || 'Not ranked')) + '. <strong>Needs most support:</strong> ' + (g.ranking.even ? 'Even profile' : esc(g.ranking.needs.join(', ') || 'Not ranked')) + '.</p>' +
+        '<h3 style="margin:.8rem 0 .3rem">Pattern flags</h3>' + (flagList.length ? '<ul class="small" style="margin:0;padding-left:1.1rem">' + flagList.join('') + '</ul><p class="small muted">Use patterns as questions ("I noticed... is that how it feels?"), never as labels. Flags are for the guide only.</p>' : '<p class="small muted">None apply.</p>') +
+        '<h3 style="margin:.8rem 0 .3rem">Topics to revisit <span class="muted small">(items scoring 2 or less). Pick up to 3 for the student report.</span></h3>' +
+        (g.revisit.length ? g.revisit.map((t) => '<label class="check" style="margin-bottom:.25rem"><input type="checkbox" class="gv-topic" value="' + t.no + '"' + (topicsPicked.indexOf(t.no) >= 0 ? ' checked' : '') + '> <span><strong>Q' + t.no + '</strong> ' + esc(t.topic) + ' <span class="muted small">(' + esc(t.area) + ', scored ' + t.score + ')</span></span></label>').join('') +
+          (sv.topics && sv.topics.length ? '' : '<p class="hint">Ticked by default: two from the area that needs the most support, then one from a stated interest. Change them if you like.</p>') : '<p class="small muted">Nothing scored 2 or less.</p>') +
+        '<h3 style="margin:.8rem 0 .3rem">Experience and interest (Q19) and goal (Q20)</h3><div class="table-wrap"><table><thead><tr><th>Activity</th><th>Area</th><th>Experience</th><th>Wants to learn more</th></tr></thead><tbody>' +
+        g.q19.map((q) => '<tr><td>' + esc(q.label) + '</td><td>' + esc(q.area) + '</td><td>' + (q.known ? ['Never (0)', 'A little (1)', 'Many times (2)'][q.exp] : '<span class="muted">Not known</span>') + '</td><td>' + (q.want ? 'Yes' : 'No') + '</td></tr>').join('') + '</tbody></table></div>' +
+        '<p class="small" style="margin:.5rem 0 .2rem"><strong>Goal as typed:</strong> ' + (g.q20.trim() ? esc(g.q20) : '<span class="muted">Blank. Use Q19 and the conversation instead.</span>') + '</p>' +
+        '<div class="grid2"><div class="field"><label for="gv-theme">Goal theme</label><select id="gv-theme"><option value="">Not set</option>' + g.themes.map((t) => '<option' + (sv.theme === t ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select></div>' +
+        '<div class="field"><label for="gv-depth">Depth</label><select id="gv-depth"><option value="">Not set</option>' + g.depths.map((t) => '<option' + (sv.depth === t ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select></div></div>' +
+        (guidance ? '<h3 style="margin:.8rem 0 .3rem">Guidance for the areas to talk about</h3>' + guidance : '') +
+        '<h3 style="margin:.8rem 0 .3rem">Action plan and note (shown to the student)</h3>' +
+        ta('gv-month', 'This month', sv.plan && sv.plan.month, sugg('month', monthSug), 'One small, doable action.') + ta('gv-stretch', 'Stretch goal', sv.plan && sv.plan.stretch, sugg('stretch', stretchSug)) +
+        ta('gv-habit', 'Habit', sv.plan && sv.plan.habit, '') +
+        '<div class="field"><label for="gv-note">Guide\'s note</label><textarea id="gv-note" rows="3" maxlength="1200">' + esc(sv.note || '') + '</textarea><p class="hint">Start with a real strength. Never say "weak", "low" or "failed". Do not compare the student with others.</p></div>' +
+        '<details style="margin-top:.6rem"><summary><strong>Every answer</strong> <span class="muted small">(option chosen, points, what it shows)</span></summary><div class="table-wrap" style="margin-top:.4rem"><table><thead><tr><th>Q</th><th>Area</th><th>Level</th><th>Option chosen</th><th>Pts</th><th>Rating</th><th>What it shows</th></tr></thead><tbody>' +
+        g.answers.map((a) => '<tr><td>' + a.no + '</td><td>' + esc(a.dim) + '</td><td>' + esc(a.lvl || '') + '</td><td>' + (a.answered ? esc((a.chosen || '') + ') ' + a.option) + '<div class="muted small">on screen position ' + a.pos + '</div>' : '<span class="muted">Unanswered</span>') + '</td><td class="mono">' + a.score + '</td><td>' + esc(a.rating) + '</td><td class="small">' + esc(a.shows) + '</td></tr>').join('') + '</tbody></table></div></details>' +
+        (sv.at ? '<p class="small muted" style="margin-top:.6rem">Last saved ' + esc(fmtDate(sv.at)) + (sv.by ? ' by ' + esc(sv.by) : '') + (sv.reviewed ? '. Marked as reviewed.' : '.') + '</p>' : '') + '<p id="gv-err" class="error" role="alert" hidden></p>',
+      actions: [
+        { label: 'Close', onClick: () => App.modal.close() },
+        { label: 'Save', onClick: (b) => App.busy(b, () => saveGuide(false)) },
+        { label: 'Save and mark reviewed', kind: 'primary', onClick: (b) => App.busy(b, () => saveGuide(true)) }
+      ]
+    });
+    const picks = () => $$('.gv-topic', body).filter((x) => x.checked).map((x) => +x.value);
+    $$('.gv-topic', body).forEach((c) => (c.onchange = () => { if (picks().length > 3) { c.checked = false; toast('Pick at most 3 topics.', true); } }));
+    $$('[data-use]', body).forEach((b) => (b.onclick = () => { const list = b.dataset.use === 'month' ? monthSug : stretchSug, t = $(b.dataset.use === 'month' ? '#gv-month' : '#gv-stretch', body); t.value = list[+b.dataset.i]; }));
+    async function saveGuide(reviewed) {
+      const err = $('#gv-err', body); err.hidden = true;
+      try {
+        await api('saveGuideData', { assessment_id: E.id, attempt_id: attemptId, topics: picks(), theme: $('#gv-theme', body).value, depth: $('#gv-depth', body).value,
+          plan: { month: $('#gv-month', body).value, stretch: $('#gv-stretch', body).value, habit: $('#gv-habit', body).value }, note: $('#gv-note', body).value, reviewed: reviewed });
+        toast(reviewed ? 'Saved and marked as reviewed.' : 'Saved.'); App.modal.close(); loadReports();
+      } catch (e) { err.textContent = e.message; err.hidden = false; }
+    }
+  }
+
+  /** Runs the pack's three acceptance tests and shows every check next to its expected value. */
+  async function acceptanceModal() {
+    App.modal.open({ title: 'Acceptance test', wide: true, body: '<p class="muted">Running the three tests from the assessment pack on the questions this assessment uses...</p>', actions: [{ label: 'Close', onClick: () => App.modal.close() }] });
+    let r;
+    try { r = await api('runAcceptance', { assessment_id: E.id }); } catch (e) { $('#modal-body').innerHTML = '<p class="error">' + esc(e.message) + '</p>'; return; }
+    const total = r.tests.reduce((n, t) => n + t.rows.length, 0);
+    $('#modal-body').innerHTML = '<p>' + (r.ok ? '<span class="badge ok">All ' + total + ' checks match</span> The scoring gives exactly the results the pack expects. It is safe to run the session.'
+        : '<span class="badge bad">' + r.mismatches + ' check' + (r.mismatches === 1 ? '' : 's') + ' differ</span> <strong>Do not run a session until this is fixed.</strong> Check that the questions and their points have not been changed.') + '</p>' +
+      r.tests.map((t) => '<details' + (t.rows.some((x) => !x.ok) ? ' open' : '') + ' style="margin:.4rem 0"><summary><strong>' + esc(t.name) + '</strong> ' + (t.rows.every((x) => x.ok) ? '<span class="badge ok">' + t.rows.length + ' of ' + t.rows.length + ' OK</span>' : '<span class="badge bad">' + t.rows.filter((x) => !x.ok).length + ' differ</span>') + '</summary>' +
+        '<div class="table-wrap"><table><thead><tr><th>Check</th><th>Platform result</th><th>Pack expects</th><th></th></tr></thead><tbody>' + t.rows.map((x) => '<tr><td>' + esc(x.check) + '</td><td>' + esc(x.got) + '</td><td>' + esc(x.expected) + '</td><td>' + (x.ok ? '<span class="badge ok">OK</span>' : '<span class="badge bad">Differs</span>') + '</td></tr>').join('') + '</tbody></table></div></details>').join('');
+  }
+
   function viewReport(r) {
     if (!r) return;
     window.Report.ensureStyle();
     App.modal.open({
-      title: (r.student.name || r.student.email), wide: true, body: window.Report.html(r),
+      title: (r.student.name || mailOf(r.student)), wide: true, body: window.Report.html(r),
       actions: [
         { label: 'Close', onClick: () => App.modal.close() },
         { label: r.released ? 'Hide from student' : 'Release to student', onClick: (b) => App.busy(b, async () => { if (await setReleased([r.attempt_id], !r.released)) App.modal.close(); }) },
@@ -642,16 +954,35 @@
     });
   }
 
+  function downloadReadinessSummary(rows) {
+    const areaNames = [];
+    rows.forEach((r) => r.sections.forEach((x) => { if (areaNames.indexOf(x.name) < 0) areaNames.push(x.name); }));
+    const cols = [['name', 'Name'], ['email', 'Email'], ['school', 'School'], ['grade', 'Class'], ['parent_phone', 'Parent mobile'], ['pct', 'Overall %'], ['band', 'Overall band'], ['status', 'Result status'], ['reasons', 'Status reasons']]
+      .concat([['g0', 'Understanding AI %'], ['g1', 'Working with AI %'], ['g2', 'Applying AI Responsibly %']]).concat(areaNames.map((n, i) => ['a' + i, n + ' %']).concat(areaNames.map((n, i) => ['b' + i, n + ' band'])))
+      .concat([['core', 'Core reasoning %'], ['adv', 'Advanced reasoning %'], ['gap', 'Thinking gap'], ['strong', 'Strongest'], ['needs', 'Needs most support'], ['flags', 'Pattern flags'], ['reviewed', 'Guide reviewed'], ['visible', 'Released to student'], ['emailed', 'Emailed']]);
+    const data = rows.map((r) => {
+      const g = r.guide_summary || {}, o = { name: r.student.name, email: mailOf(r.student), school: r.student.school, grade: r.student.grade, parent_phone: r.parent_phone || '', pct: r.pct, band: r.level.label,
+        status: g.status, reasons: (g.reasons || []).join('; '), core: r.reasoning ? r.reasoning.core.pct : '', adv: r.reasoning ? r.reasoning.adv.pct : '', gap: r.reasoning ? r.reasoning.label : '', strong: r.strengths.join('; '), needs: r.focus.join('; '),
+        flags: g.flags || 0, reviewed: g.reviewed ? 'Yes' : 'No', visible: r.released ? 'Yes' : 'No', emailed: r.emailed_at ? new Date(r.emailed_at).toISOString().slice(0, 16).replace('T', ' ') : '' };
+      (r.groups || []).forEach((gr, i) => { o['g' + i] = gr.pct; });
+      r.sections.forEach((x) => { const i = areaNames.indexOf(x.name); o['a' + i] = x.unreliable ? '' : x.pct; o['b' + i] = x.band_text; });
+      return o;
+    });
+    const slug = (R.assessment.title || 'assessment').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase();
+    App.download(slug + '-readiness-summary.csv', toCsv(cols, data));
+  }
+
   function downloadSummary() {
     const rows = filteredRows();
     if (!rows.length) return toast('No reports yet.', true);
+    if (R.readiness) return downloadReadinessSummary(rows);
     const names = [];
     rows.forEach((r) => r.sections.forEach((s) => { if (names.indexOf(s.name) < 0) names.push(s.name); }));
-    const cols = [['name', 'Name'], ['email', 'Email'], ['school', 'School'], ['grade', 'Grade'], ['score', 'Score'], ['max', 'Out of'], ['pct', 'Percent'], ['level', 'Readiness level']]
-      .concat(names.map((n, i) => ['s' + i, n + ' %'])).concat([['strengths', 'Strengths'], ['focus', 'Skills to build'], ['visible', 'Released to student']]);
+    const cols = [['name', 'Name'], ['email', 'Email'], ['school', 'School'], ['grade', 'Class'], ['parent_phone', 'Parent mobile'], ['score', 'Score'], ['max', 'Out of'], ['pct', 'Percent'], ['level', 'Readiness level']]
+      .concat(names.map((n, i) => ['s' + i, n + ' %'])).concat([['strengths', 'Strengths'], ['focus', 'Skills to build'], ['visible', 'Released to student'], ['emailed', 'Emailed'], ['email_error', 'Email problem']]);
     const data = rows.map((r) => {
-      const o = { name: r.student.name, email: r.student.email, school: r.student.school, grade: r.student.grade || r.student.designation, score: Math.round(r.score * 100) / 100, max: r.max, pct: r.pct, level: r.level.label,
-        strengths: r.strengths.join('; '), focus: r.focus.join('; '), visible: r.released ? 'Yes' : 'No' };
+      const o = { name: r.student.name, email: mailOf(r.student), school: r.student.school, grade: r.student.grade || r.student.designation, parent_phone: r.parent_phone || '', score: Math.round(r.score * 100) / 100, max: r.max, pct: r.pct, level: r.level.label,
+        strengths: r.strengths.join('; '), focus: r.focus.join('; '), visible: r.released ? 'Yes' : 'No', emailed: r.emailed_at ? new Date(r.emailed_at).toISOString().slice(0, 16).replace('T', ' ') : '', email_error: r.emailed_at ? '' : (r.email_error || '') };
       r.sections.forEach((s) => { o['s' + names.indexOf(s.name)] = s.pct; });
       return o;
     });
@@ -675,7 +1006,7 @@
       const slug = (r.title || 'assessment').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase();
       const when = (ms) => (ms ? new Date(ms).toLocaleString() : '');
       const pct = (s, m) => (m > 0 ? Math.round(s / m * 1000) / 10 : '');
-      const who = [['email', 'Email'], ['name', 'Name'], ['school', 'School'], ['grade', 'Grade'], ['designation', 'Designation'], ['attempt_no', 'Attempt']];
+      const who = [['email', 'Email'], ['name', 'Name'], ['school', 'School'], ['grade', 'Class'], ['parent_phone', 'Parent mobile'], ['designation', 'Designation'], ['attempt_no', 'Attempt']];
       if (kind === 'scores') {
         if (!r.scores.length) return toast('No attempts yet.', true);
         // one block of columns per section, plus one per level, built from whatever the papers contain

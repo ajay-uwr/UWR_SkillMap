@@ -1,15 +1,29 @@
+/*
+ * Copyright (c) 2026 UWRAM Edu Solutions Private Limited (UWR India). All rights reserved.
+ * Proprietary and confidential. This software may not be copied, modified, distributed
+ * or used without written permission from UWRAM Edu Solutions Private Limited.
+ */
 /* Question bank: list, filter, bulk status, editor */
 (function () {
   const { $, $$, esc, api, toast, badge } = App;
-  const S = { list: null, f: { search: '', type: '', topic: '', difficulty: '', status: '' }, sel: new Set() };
+  const S = { list: null, f: { search: '', type: '', topic: '', difficulty: '', status: '', set: '' }, sel: new Set() };
   const TYPES = { mcq: 'Single choice', checkbox: 'Multiple choice', descriptive: 'Descriptive', pseudocode: 'Pseudo-code' };
   const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
   App.QTYPES = TYPES;
+  /** For lists only: questions that come from an assessment pack also have these types. */
+  const SHOWN = Object.assign({}, TYPES, { matrix: 'Experience grid', text: 'Open answer' });
 
   async function load() {
     S.list = await api('listQuestions');
     App.questionCache = S.list;
   }
+
+  const setNames = () => {
+    const n = {};
+    (S.list || []).forEach((q) => q.tags.forEach((t) => { if (t.indexOf('set:') === 0) n[t.slice(4)] = true; }));
+    return Object.keys(n).sort();
+  };
+  const metaLine = (q) => q.tags.filter((t) => t.indexOf('set:') === 0).map((t) => t.slice(4)).concat(q.tags.filter((t) => t.indexOf('set:') !== 0)).join(' · ');
 
   function topics() {
     return Array.from(new Set((S.list || []).map((q) => q.topic))).sort();
@@ -20,7 +34,8 @@
     return S.list.filter((q) =>
       (!s || q.text.toLowerCase().indexOf(s) >= 0 || q.tags.join(' ').toLowerCase().indexOf(s) >= 0 || q.id.toLowerCase() === s) &&
       (!f.type || q.type === f.type) && (!f.topic || q.topic === f.topic) &&
-      (!f.difficulty || q.difficulty === f.difficulty) && (!f.status || q.status === f.status));
+      (!f.difficulty || q.difficulty === f.difficulty) && (!f.status || q.status === f.status) &&
+      (!f.set || q.tags.indexOf('set:' + f.set) >= 0));
   }
 
   async function render() {
@@ -35,15 +50,16 @@
       '<div class="row"><a class="btn" href="#/import">Import CSV</a><button class="btn primary" id="q-new">New question</button></div></div>' +
       '<div class="filters">' +
       '<input id="f-search" type="search" placeholder="Search text, tag or ID" value="' + esc(S.f.search) + '" aria-label="Search">' +
-      '<select id="f-type" aria-label="Type"><option value="">All types</option>' + opt(Object.entries(TYPES), S.f.type) + '</select>' +
+      '<select id="f-type" aria-label="Type"><option value="">All types</option>' + opt(Object.entries(SHOWN), S.f.type) + '</select>' +
       '<select id="f-topic" aria-label="Topic"><option value="">All topics</option>' + opt(topics().map((t) => [t, t]), S.f.topic) + '</select>' +
-      '<select id="f-diff" aria-label="Difficulty"><option value="">All levels</option>' + opt([['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']], S.f.difficulty) + '</select>' +
+      '<select id="f-diff" aria-label="Level"><option value="">All levels</option>' + opt([['easy', 'Beginner'], ['medium', 'Intermediate'], ['hard', 'Advanced']], S.f.difficulty) + '</select>' +
       '<select id="f-status" aria-label="Status"><option value="">All statuses</option>' + opt([['draft', 'Draft'], ['approved', 'Approved'], ['archived', 'Archived']], S.f.status) + '</select>' +
+      '<select id="f-set" aria-label="Question set"><option value="">All sets</option>' + opt(setNames().map((t) => [t, t]), S.f.set) + '</select>' +
       '</div><div id="q-bulk"></div><div id="q-table"></div>';
 
     $('#q-new').onclick = () => editor(null);
     const bind = (id, key) => { $(id).oninput = $(id).onchange = (e) => { S.f[key] = e.target.value; drawTable(); }; };
-    bind('#f-search', 'search'); bind('#f-type', 'type'); bind('#f-topic', 'topic'); bind('#f-diff', 'difficulty'); bind('#f-status', 'status');
+    bind('#f-search', 'search'); bind('#f-type', 'type'); bind('#f-topic', 'topic'); bind('#f-diff', 'difficulty'); bind('#f-status', 'status'); bind('#f-set', 'set');
     drawTable();
   }
 
@@ -61,8 +77,8 @@
       '<th><input type="checkbox" id="q-all" aria-label="Select all shown"' + (allSel ? ' checked' : '') + '></th>' +
       '<th>Question</th><th>Type</th><th>Topic</th><th>Level</th><th>Marks</th><th>Status</th></tr></thead><tbody>' +
       rows.map((q) => '<tr class="click" data-id="' + esc(q.id) + '"><td><input type="checkbox" class="q-sel" aria-label="Select ' + esc(q.id) + '"' + (S.sel.has(q.id) ? ' checked' : '') + '></td>' +
-        '<td class="text-cell"><div class="clamp">' + esc(q.text) + '</div>' + (q.tags.length ? '<div class="muted small">' + esc(q.tags.join(', ')) + '</div>' : '') + '</td>' +
-        '<td>' + esc(TYPES[q.type] || q.type) + '</td><td>' + esc(q.topic) + '</td><td>' + esc(q.difficulty) + '</td>' +
+        '<td class="text-cell"><div class="clamp">' + esc(q.text) + '</div>' + (metaLine(q) ? '<div class="muted small">' + esc(metaLine(q)) + '</div>' : '') + '</td>' +
+        '<td>' + esc(SHOWN[q.type] || q.type) + '</td><td>' + esc(q.topic) + '</td><td>' + esc(App.levelName(q.difficulty)) + '</td>' +
         '<td class="mono">' + q.marks + '</td><td>' + badge(q.status) + '</td></tr>').join('') +
       '</tbody></table></div>';
 
@@ -101,7 +117,23 @@
   }
 
   // ---------- editor ----------
+  /** Questions from an assessment pack are fixed, so the results always match the pack. They can be read here, not edited. */
+  function managedModal(q) {
+    const m = q.meta || {}, L = ['A', 'B', 'C', 'D', 'E', 'F'];
+    App.modal.open({
+      title: 'Question ' + (m.no ? m.no : '') + ' (from an assessment pack)', wide: true,
+      body: '<p class="muted small" style="margin-top:0">Its wording, points and scoring are fixed so that results always match the pack. To change a question, load a new version of the pack.</p>' +
+        '<p><span class="badge">' + esc(SHOWN[q.type] || q.type) + '</span> <span class="badge">' + esc(q.topic) + '</span>' + (m.lvl ? ' <span class="badge info">' + esc(m.lvl) + (m.bloom ? ' (' + esc(m.bloom) + ')' : '') + '</span>' : '') + '</p>' +
+        '<p>' + esc(q.text) + '</p>' +
+        (m.w ? '<div class="table-wrap"><table><thead><tr><th>Option</th><th>Text</th><th>Points</th><th>Rating</th></tr></thead><tbody>' + q.options.map((o, i) => '<tr><td>' + L[i] + '</td><td>' + esc(o) + '</td><td class="mono">' + esc(m.w[L[i]]) + '</td><td>' + esc(((m.notes || {})[L[i]] || {}).r || '') + '</td></tr>').join('') + '</tbody></table></div>' : '') +
+        (m.rows ? '<p class="small"><strong>Rows:</strong></p><ul class="small">' + m.rows.map((r) => '<li>' + esc(r.label) + ' <span class="muted">(' + esc(r.area) + ')</span></li>').join('') + '</ul><p class="small muted">Columns: ' + esc((m.cols || []).join(', ')) + (m.extra ? ' + ' + esc(m.extra) : '') + '</p>' : '') +
+        (m.topic_missed ? '<p class="small"><strong>Topic if missed:</strong> ' + esc(m.topic_missed) + '</p>' : ''),
+      actions: [{ label: 'Close', kind: 'primary', onClick: () => App.modal.close() }]
+    });
+  }
+
   function editor(q) {
+    if (q && (q.meta || q.type === 'matrix' || q.type === 'text')) return managedModal(q);
     const st = q ? JSON.parse(JSON.stringify(q)) : {
       type: 'mcq', topic: '', tags: [], difficulty: 'easy', marks: 1, text: '', options: ['', '', '', ''], answer: [],
       rubric: [{ criterion: '', points: 1 }], model_answer: '', explanation: '', image_url: '', status: 'approved'
@@ -121,9 +153,9 @@
         '<div class="field"><label for="qe-status">Status</label>' + sel('qe-status', [['draft', 'Draft'], ['approved', 'Approved'], ['archived', 'Archived']], st.status) + '</div></div>' +
         '<div class="field"><label for="qe-text">Question</label><textarea id="qe-text" rows="4"></textarea></div>' +
         '<div class="grid3"><div class="field"><label for="qe-topic">Topic</label><input id="qe-topic" list="qe-topics"><datalist id="qe-topics">' + topics().map((t) => '<option value="' + esc(t) + '">').join('') + '</datalist></div>' +
-        '<div class="field"><label for="qe-diff">Difficulty</label>' + sel('qe-diff', [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']], st.difficulty) + '</div>' +
+        '<div class="field"><label for="qe-diff">Level</label>' + sel('qe-diff', [['easy', 'Beginner'], ['medium', 'Intermediate'], ['hard', 'Advanced']], st.difficulty) + '</div>' +
         '<div class="field"><label for="qe-marks">Marks</label><input id="qe-marks" type="number" min="0.5" step="0.5"></div></div>' +
-        '<div class="grid2"><div class="field"><label for="qe-tags">Tags</label><input id="qe-tags" placeholder="predict-output, loops"><div class="hint">Comma separated. Use tags like predict-output or find-bug to pick these in exam rules.</div></div>' +
+        '<div class="grid2"><div class="field"><label for="qe-tags">Tags</label><input id="qe-tags" placeholder="predict-output, loops"><div class="hint">Comma separated. Use tags like predict-output or find-bug to pick these in exam rules. A tag like set:AI Assessment groups questions into one assessment.</div></div>' +
         '<div class="field"><label for="qe-img">Image link (optional)</label><input id="qe-img" placeholder="https://..."></div></div>' +
         '<div id="qe-obj" class="field"><label>Options</label><div id="qe-opts"></div><button type="button" class="btn small" id="qe-addopt">Add option</button>' +
         '<div class="hint" id="qe-opthint"></div></div>' +

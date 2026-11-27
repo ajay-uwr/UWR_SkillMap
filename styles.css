@@ -1,15 +1,21 @@
+/*
+ * Copyright (c) 2026 UWRAM Edu Solutions Private Limited (UWR India). All rights reserved.
+ * Proprietary and confidential. This software may not be copied, modified, distributed
+ * or used without written permission from UWRAM Edu Solutions Private Limited.
+ */
 :root {
-  --rail: #14212b;
-  --rail-text: #c9d6df;
+  --rail: #2c1659;
+  --rail-text: #d8cff0;
   --rail-active: #ffffff;
-  --bg: #f3f5f6;
+  --bg: #f4f2f9;
   --surface: #ffffff;
-  --line: #d9e0e5;
-  --text: #16222b;
-  --muted: #5d6d79;
-  --primary: #0b5c73;
+  --line: #ddd7ea;
+  --text: #1d1830;
+  --muted: #605a78;
+  --primary: #5e3a9b;
   --primary-text: #ffffff;
-  --primary-soft: #dcecf1;
+  --primary-soft: #ece6f7;
+  --accent: #eca724;
   --ok: #17703f;      --ok-soft: #dcf0e4;
   --warn: #8a5300;    --warn-soft: #faecd2;
   --bad: #a8261d;     --bad-soft: #f8dedb;
@@ -17,17 +23,17 @@
   --font: "Instrument Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 :root[data-theme="dark"] {
-  --bg: #0f171d; --surface: #17222b; --line: #2a3945; --text: #e6edf2; --muted: #93a4b1;
-  --primary: #4fb3cf; --primary-text: #072029; --primary-soft: #1a3542;
+  --bg: #130f1f; --surface: #1c1730; --line: #342d4f; --text: #ece8f7; --muted: #a8a1c2;
+  --primary: #b69cf0; --primary-text: #1d0f3d; --primary-soft: #2c2350;
   --ok: #62c48d; --ok-soft: #173426; --warn: #e2b25c; --warn-soft: #3a2d12; --bad: #f08a80; --bad-soft: #3d1c19;
-  --rail: #0a1015;
+  --rail: #0e0820;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0f171d; --surface: #17222b; --line: #2a3945; --text: #e6edf2; --muted: #93a4b1;
-    --primary: #4fb3cf; --primary-text: #072029; --primary-soft: #1a3542;
+    --bg: #130f1f; --surface: #1c1730; --line: #342d4f; --text: #ece8f7; --muted: #a8a1c2;
+    --primary: #b69cf0; --primary-text: #1d0f3d; --primary-soft: #2c2350;
     --ok: #62c48d; --ok-soft: #173426; --warn: #e2b25c; --warn-soft: #3a2d12; --bad: #f08a80; --bad-soft: #3d1c19;
-    --rail: #0a1015;
+    --rail: #0e0820;
   }
 }
 
@@ -50,10 +56,12 @@ a { color: var(--primary); }
 #nav { display: flex; flex-direction: column; flex: 1; }
 #nav a { color: var(--rail-text); text-decoration: none; padding: .6rem 1.25rem; border-left: 3px solid transparent; }
 #nav a:hover { background: rgba(255,255,255,.06); }
-#nav a[aria-current="page"] { color: var(--rail-active); border-left-color: #6cc6df; background: rgba(255,255,255,.09); font-weight: 600; }
+#nav a[aria-current="page"] { color: var(--rail-active); border-left-color: var(--accent); background: rgba(255,255,255,.09); font-weight: 600; }
 .me { padding: 1rem 1.25rem 0; border-top: 1px solid rgba(255,255,255,.12); }
 .me-name { color: var(--rail-active); font-weight: 600; word-break: break-all; }
-.me .btn { margin-top: .6rem; }
+.me .muted, .me .small { color: var(--rail-text); }
+.me .copy { margin: .9rem 0 0; font-size: .72rem; line-height: 1.35; color: var(--rail-text); opacity: .75; }
+.me .btn { margin-top: .6rem; color: var(--rail-active); border-color: rgba(255,255,255,.4); }
 .view { padding: 1.75rem 2rem 4rem; max-width: 1180px; width: 100%; }
 .view:focus { outline: none; }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; flex-wrap: wrap; }
@@ -103,7 +111,7 @@ td.text-cell { max-width: 460px; }
 .badge.bad { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
 .badge.info { background: var(--primary-soft); color: var(--primary); border-color: transparent; }
 
-.filters { display: grid; grid-template-columns: 2fr repeat(4, 1fr); gap: .6rem; margin-bottom: .8rem; }
+.filters { display: grid; grid-template-columns: 2fr repeat(5, 1fr); gap: .6rem; margin-bottom: .8rem; }
 .bulkbar { display: flex; gap: .5rem; align-items: center; padding: .5rem .75rem; background: var(--primary-soft); border-radius: var(--radius); margin-bottom: .8rem; }
 
 /* sections builder */
@@ -119,7 +127,7 @@ td.text-cell { max-width: 460px; }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 
 /* modal + toast */
-.modal { position: fixed; inset: 0; background: rgba(8,14,19,.55); display: grid; place-items: start center; padding: 4vh 1rem; overflow-y: auto; z-index: 20; }
+.modal { position: fixed; inset: 0; background: rgba(14,8,32,.55); display: grid; place-items: start center; padding: 4vh 1rem; overflow-y: auto; z-index: 20; }
 .modal-box { background: var(--surface); border-radius: var(--radius); width: min(760px, 100%); border: 1px solid var(--line); }
 .modal-box.wide { width: min(980px, 100%); }
 .modal-box header { display: flex; justify-content: space-between; align-items: center; padding: .9rem 1.25rem; border-bottom: 1px solid var(--line); }
@@ -133,7 +141,7 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
   .app { grid-template-columns: 1fr; }
   .rail { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: .5rem 0; }
   .brand { padding: 0 1rem; } #nav { flex-direction: row; flex: 1; overflow-x: auto; }
-  #nav a { border-left: 0; border-bottom: 3px solid transparent; } #nav a[aria-current="page"] { border-bottom-color: #6cc6df; }
+  #nav a { border-left: 0; border-bottom: 3px solid transparent; } #nav a[aria-current="page"] { border-bottom-color: var(--accent); }
   .me { border: 0; padding: 0 1rem; display: flex; gap: .6rem; align-items: center; } .me .btn { margin: 0; }
   .view { padding: 1rem; }
   .filters, .grid2, .grid3, .rule { grid-template-columns: 1fr; }

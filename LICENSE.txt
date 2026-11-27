@@ -1,0 +1,19 @@
+PROPRIETARY SOFTWARE NOTICE
+
+Copyright (c) 2026 UWRAM Edu Solutions Private Limited (UWR India). All rights reserved.
+
+This software, including its source code, design, text and logos, is the proprietary and
+confidential property of UWRAM Edu Solutions Private Limited (UWR India).
+
+No part of it may be copied, modified, published, distributed, sublicensed, reverse engineered
+or used to build another product, in whole or in part, without prior written permission from
+UWRAM Edu Solutions Private Limited. Access to the software does not transfer any ownership
+or licence.
+
+The Unique World Robotics name and logo are trademarks or brand marks of their owner and are
+not licensed for use under this notice.
+
+The software is provided as is, without warranty of any kind.
+
+Third-party components keep their own licences. The Instrument Sans font is used under the
+SIL Open Font License through Google Fonts.

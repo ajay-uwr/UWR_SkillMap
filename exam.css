@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 UWRAM Edu Solutions Private Limited (UWR India). All rights reserved.
+ * Proprietary and confidential. This software may not be copied, modified, distributed
+ * or used without written permission from UWRAM Edu Solutions Private Limited.
+ */
 /* Candidate exam page. Builds on styles.css tokens. */
 .exam-body { background: var(--bg); }
 .center { min-height: 100vh; display: grid; place-items: center; padding: 1rem; }
@@ -22,12 +27,12 @@
 .xbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .55rem 1rem; background: var(--rail); color: #fff; }
 .x-left { min-width: 0; }
 .x-title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.x-who { font-size: .8rem; color: #bcd0da; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.x-who { font-size: .8rem; color: #d8cff0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timer { font-variant-numeric: tabular-nums; font-size: 1.3rem; font-weight: 700; padding: .2rem .8rem; border-radius: var(--radius); background: rgba(255,255,255,.14); min-width: 7.5rem; text-align: center; }
 .timer.warn { background: #b87500; }
 .timer.danger { background: #b3261e; animation: pulse 1s infinite; }
 @keyframes pulse { 50% { opacity: .65; } }
-.x-sync { color: #bcd0da; } .x-sync.bad { color: #ffb4ab; font-weight: 600; }
+.x-sync { color: #d8cff0; } .x-sync.bad { color: #ffb4ab; font-weight: 600; }
 
 .tabs { display: flex; gap: .25rem; padding: .5rem 1rem 0; background: var(--surface); border-bottom: 1px solid var(--line); overflow-x: auto; }
 .tab { font: inherit; font-weight: 600; background: transparent; color: var(--muted); border: 1px solid transparent; border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; padding: .45rem .9rem; cursor: pointer; white-space: nowrap; }
@@ -39,6 +44,10 @@
 #x-q:focus { outline: none; }
 #x-side { background: var(--surface); border-left: 1px solid var(--line); overflow-y: auto; padding: 1rem; }
 .qhead { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: .5rem; margin-bottom: 1rem; font-weight: 600; }
+.lvl { display: inline-block; margin-left: .6rem; padding: .05rem .6rem; border-radius: 99px; font-size: .78rem; font-weight: 700; vertical-align: middle; }
+.lvl-easy { background: var(--ok-soft); color: var(--ok); }
+.lvl-medium { background: var(--warn-soft); color: var(--warn); }
+.lvl-hard { background: var(--bad-soft); color: var(--bad); }
 .qtext { white-space: pre-wrap; font-size: 1.08rem; line-height: 1.6; margin-bottom: 1.1rem; }
 .qimg { max-width: 100%; max-height: 360px; border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 1rem; }
 .qhint { color: var(--muted); font-size: .88rem; margin-bottom: .6rem; }
@@ -63,15 +72,15 @@
 .pq { font: inherit; font-weight: 700; height: 2.4rem; border: 2px solid transparent; border-radius: 6px; cursor: pointer; position: relative; }
 .pq.cur { outline: 3px solid var(--primary); outline-offset: 1px; }
 .sw { display: inline-block; width: 1.3rem; height: 1.3rem; border-radius: 5px; flex: none; }
-.nv { background: #dfe5e9; color: #26343e; }
+.nv { background: #e6e1f0; color: #2b2540; }
 .na { background: #b3261e; color: #fff; }
 .a  { background: #1c7a44; color: #fff; }
-.m  { background: #5b3fa6; color: #fff; border-radius: 50%; }
-.am { background: #5b3fa6; color: #fff; border-radius: 50%; }
+.m  { background: #965f00; color: #fff; border-radius: 50%; }
+.am { background: #965f00; color: #fff; border-radius: 50%; }
 .pq.am::after, .sw.am::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: .6rem; height: .6rem; background: #2fb36b; border: 2px solid var(--surface); border-radius: 50%; }
 .sw.am { position: relative; } .sw.m, .sw.am { border-radius: 50%; }
-:root[data-theme="dark"] .nv { background: #2a3945; color: #e6edf2; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .nv { background: #2a3945; color: #e6edf2; } }
+:root[data-theme="dark"] .nv { background: #342d4f; color: #ece8f7; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .nv { background: #342d4f; color: #ece8f7; } }
 
 /* overlays */
 .overlay { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: grid; place-items: center; padding: 1rem; overflow-y: auto; }
@@ -90,3 +99,44 @@
   .xbar { position: sticky; top: 0; z-index: 5; }
   .x-sync { display: none; }
 }
+
+
+/* ---- welcome / login ---- */
+.login-card.welcome { width: min(560px, 100%); padding: 0; overflow: hidden; }
+.welcome-brand { background: #412077; border-bottom: 3px solid #eca724; padding: .85rem 2rem; display: flex; align-items: center; }
+.welcome-logo { display: block; height: 52px; width: auto; max-width: 100%; }
+.welcome-bar { width: 4px; height: 1.1em; background: #eca724; border-radius: 2px; flex: 0 0 auto; }
+.welcome-dot { opacity: .6; }
+.welcome-body { padding: 1.7rem 2rem 1.7rem; }
+.welcome-kicker { margin: 0 0 .35rem; color: var(--primary); font-weight: 700; font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; }
+.welcome-body h1 { margin: 0 0 .7rem; font-size: 1.9rem; line-height: 1.15; }
+.welcome-steps { margin: 1rem 0 1.3rem; padding-left: 1.3rem; display: grid; gap: .55rem; }
+.welcome-steps li::marker { color: var(--primary); font-weight: 700; }
+.welcome-foot { margin: 1.3rem 0 0; padding-top: .9rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .8rem; }
+@media (max-width: 480px) { .welcome-brand, .welcome-body { padding-left: 1.2rem; padding-right: 1.2rem; } .welcome-body h1 { font-size: 1.6rem; } }
+
+.topbar-logo { height: 34px; width: auto; display: block; margin-right: .6rem; }
+.topbar .row { align-items: center; }
+
+/* copyright line at the bottom centre of the login page, outside the card */
+#s-login { grid-template-rows: 1fr auto; }
+.page-copy { margin: 0; padding: .5rem 1rem .25rem; text-align: center; font-size: .78rem; color: var(--muted); }
+
+/* experience grid (Section D) */
+.gridwrap { overflow-x: auto; margin-top: .4rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.qgrid { border-collapse: collapse; width: 100%; min-width: 30rem; }
+.qgrid th, .qgrid td { padding: .55rem .6rem; border-bottom: 1px solid var(--line); text-align: center; font-size: .9rem; }
+.qgrid thead th { background: var(--bg); color: var(--muted); font-weight: 600; font-size: .8rem; white-space: normal; line-height: 1.2; width: 5.2rem; }
+.qgrid tbody th { text-align: left; font-weight: 500; min-width: 10rem; }
+.qgrid tbody tr:last-child th, .qgrid tbody tr:last-child td { border-bottom: 0; }
+.gcell { display: flex; justify-content: center; padding: .35rem; cursor: pointer; }
+.gcell input { width: 1.25rem; height: 1.25rem; accent-color: var(--primary); cursor: pointer; }
+.sr { position: absolute; left: -9999px; }
+
+/* student entry form */
+.lg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 .9rem; margin-top: 1rem; }
+.lg-grid .full { grid-column: 1 / -1; }
+.lg-grid .field { margin-bottom: .75rem; }
+#lg-form .hint { margin: .1rem 0 .8rem; }
+@media (max-width: 520px) { .lg-grid { grid-template-columns: 1fr; } }
+#lg-form .hint { font-size: .85rem; color: var(--muted); }

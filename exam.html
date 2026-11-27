@@ -1,9 +1,14 @@
 <!doctype html>
+<!--
+  Copyright (c) 2026 UWRAM Edu Solutions Private Limited (UWR India). All rights reserved.
+  Proprietary and confidential. This software may not be copied, modified, distributed
+  or used without written permission from UWRAM Edu Solutions Private Limited.
+-->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Online assessment</title>
+  <title>AI Skill Assessment | UWR India</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -14,20 +19,36 @@
 <body class="exam-body">
 
   <section id="s-login" class="center" hidden>
-    <div class="login-card">
-      <h1>Online assessment</h1>
-      <p class="muted">Sign in with your Google account to see your assessments.</p>
-      <div id="gbtn"></div>
-      <p id="login-error" class="error" role="alert" hidden></p>
-    </div>
-  </section>
+    <div class="login-card welcome">
+      <div class="welcome-brand"><img class="welcome-logo" src="uwr-logo.png" alt="Unique World Robotics" width="720" height="295"></div>
+      <div class="welcome-body">
+        <h1>AI Skill Assessment</h1>
+        <p class="muted">Take the assessment to see your current AI skills and get advice on what to learn next.</p>
 
-  <section id="s-profile" class="center" hidden></section>
+        <form id="lg-form" novalidate>
+          <div class="lg-grid">
+            <div class="field full"><label for="lg-name">Student&rsquo;s full name</label><input id="lg-name" maxlength="80" autocomplete="off"></div>
+            <div class="field"><label for="lg-email">Parent&rsquo;s email address</label><input id="lg-email" type="email" maxlength="120" autocomplete="off" inputmode="email" autocapitalize="off"></div>
+            <div class="field"><label for="lg-email2">Type the email again</label><input id="lg-email2" type="email" maxlength="120" autocomplete="off" inputmode="email" autocapitalize="off"></div>
+            <div class="field"><label for="lg-phone">Parent&rsquo;s mobile number</label><input id="lg-phone" type="tel" inputmode="numeric" maxlength="16" autocomplete="off" placeholder="10-digit number"></div>
+            <div class="field"><label for="lg-grade">Class</label><select id="lg-grade"><option value="">Choose your class</option><option value="8">Class 8</option><option value="9">Class 9</option><option value="10">Class 10</option><option value="11">Class 11</option><option value="12">Class 12</option><option value="Other">Other</option></select></div>
+            <div class="field full"><label for="lg-school">School name</label><input id="lg-school" maxlength="100" autocomplete="off"></div>
+            <div class="field"><label for="lg-code">Join code</label><input id="lg-code" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="If your room has one"></div>
+          </div>
+          <p class="hint">Your report may be emailed to the parent&rsquo;s address, so please check it carefully.</p>
+          <p id="login-error" class="error" role="alert" hidden></p>
+          <button type="submit" class="btn primary" id="lg-go">Continue</button>
+        </form>
+        <p class="welcome-foot">Need help? Ask a member of the UWR team in your room.</p>
+      </div>
+    </div>
+    <p class="page-copy">&copy; 2026 UWRAM Edu Solutions Private Limited (UWR India). All rights reserved.</p>
+  </section>
 
   <section id="s-list" class="page" hidden>
     <header class="topbar">
-      <strong>Your assessments</strong>
-      <span class="row"><span id="who" class="small"></span><button id="prof" class="btn small ghost light">Edit profile</button><button id="out" class="btn small ghost light">Sign out</button></span>
+      <span class="row"><img class="topbar-logo" src="uwr-logo.png" alt="Unique World Robotics" width="720" height="295"><strong>Your assessments</strong></span>
+      <span class="row"><span id="who" class="small"></span><button id="out" class="btn small ghost light">Exit</button></span>
     </header>
     <main id="list" class="content"></main>
   </section>
@@ -72,6 +93,5 @@
 
   <script src="report.js"></script>
   <script src="exam.js"></script>
-  <script src="https://accounts.google.com/gsi/client" async defer onload="window.examInit()"></script>
 </body>
 </html>

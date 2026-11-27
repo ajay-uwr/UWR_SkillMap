@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 UWRAM Edu Solutions Private Limited (UWR India). All rights reserved.
+ * Proprietary and confidential. This software may not be copied, modified, distributed
+ * or used without written permission from UWRAM Edu Solutions Private Limited.
+ */
 /* Candidate exam page */
 (function () {
   'use strict';
@@ -7,8 +12,9 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const safeJson = (s) => { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } };
   const fmt = (ms) => new Date(Number(ms)).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-  const SCREENS = ['s-login', 's-profile', 's-list', 's-intro', 's-exam', 's-done', 's-report'];
+  const SCREENS = ['s-login', 's-list', 's-intro', 's-exam', 's-done', 's-report'];
   const isObj = (q) => q.type === 'mcq' || q.type === 'checkbox';
+  const isGrid = (q) => q.type === 'matrix';
   const LEVELS = { easy: 'Beginner', medium: 'Intermediate', hard: 'Advanced' };
 
   let token = null, user = null, list = [], listTimer = null, listOffset = 0;
@@ -49,75 +55,56 @@
   }
 
   window.examInit = function () {
-    if (placeholder(cfg.API_URL) || placeholder(cfg.GOOGLE_CLIENT_ID)) { showLogin('Not configured yet: fill in config.js.'); return; }
-    google.accounts.id.initialize({
-      client_id: cfg.GOOGLE_CLIENT_ID,
-      callback: (resp) => { token = resp.credential; sessionStorage.setItem('idtoken', token); afterLogin(); }
-    });
-    google.accounts.id.renderButton($('#gbtn'), { theme: 'outline', size: 'large', text: 'signin_with' });
-    const saved = sessionStorage.getItem('idtoken');
+    if (placeholder(cfg.API_URL)) { showLogin('Not configured yet: fill in config.js.'); return; }
+    const saved = sessionStorage.getItem('stoken');
     if (saved && jwtExp(saved) > Date.now() + 60000) { token = saved; afterLogin(); } else showLogin();
   };
 
   async function afterLogin() {
     try {
       user = await callAuth('whoami');
-      $('#who').textContent = user.name || user.email;
-      if (!user.profile_complete) showProfile(true); else loadList();
+      $('#who').textContent = user.name || '';
+      loadList();
     } catch (e) { showLogin(e.message); }
   }
 
-  // ---------- profile (required once) ----------
-  const whoLabel = (u) => (u.designation || [u.grade ? (/^\d+$/.test(u.grade) ? 'Grade ' + u.grade : u.grade) : '', u.school].filter(Boolean).join(', '));
-  function showProfile(first) {
-    clearTimeout(listTimer);
-    const student = user.profile_type === 'student';
-    const grades = ['8', '9', '10', '11', '12', 'Other'];
-    $('#s-profile').innerHTML = '<div class="login-card"><h1>Your details</h1>' +
-      '<p class="muted">' + (student ? 'Please tell us who you are. Your name and school appear on your report.' : 'Please confirm who you are. These details identify you on your result.') + '</p>' +
-      '<div class="field"><label for="pf-mail">Email</label><input id="pf-mail" disabled></div>' +
-      '<div class="field"><label for="pf-name">Full name</label><input id="pf-name" maxlength="80" autocomplete="name"></div>' +
-      (student
-        ? '<div class="field"><label for="pf-school">School</label><input id="pf-school" maxlength="100" autocomplete="organization" placeholder="Name of your school"></div>' +
-          '<div class="field"><label for="pf-grade">Grade</label><select id="pf-grade"><option value="">Choose your grade</option>' +
-          grades.map((g) => '<option value="' + g + '">' + (g === 'Other' ? 'Other' : 'Grade ' + g) + '</option>').join('') + '</select></div>'
-        : '<div class="field"><label for="pf-des">Designation</label><input id="pf-des" maxlength="80" placeholder="For example: Robotics Trainer"></div>') +
-      '<p id="pf-err" class="error" role="alert" hidden></p>' +
-      '<div class="row"><button class="btn primary" id="pf-save">' + (first ? 'Save and continue' : 'Save') + '</button>' +
-      '<button class="btn" id="pf-cancel">' + (first ? 'Sign out' : 'Cancel') + '</button></div></div>';
-    $('#pf-mail').value = user.email || ''; $('#pf-name').value = user.name || '';
-    if (student) { $('#pf-school').value = user.school || ''; $('#pf-grade').value = user.grade || ''; } else $('#pf-des').value = user.designation || '';
-    show('s-profile');
-    const err = (m) => { const e = $('#pf-err'); e.textContent = m; e.hidden = !m; };
-    $('#pf-cancel').onclick = () => { if (first) $('#out').click(); else loadList(); };
-    $('#pf-save').onclick = async (ev) => {
-      const name = $('#pf-name').value.trim();
-      if (name.length < 2) return err('Please enter your full name.');
-      let payload = { name: name };
-      if (student) {
-        const school = $('#pf-school').value.trim(), grade = $('#pf-grade').value;
-        if (school.length < 2) return err('Please enter your school name.');
-        if (!grade) return err('Please choose your grade.');
-        payload.school = school; payload.grade = grade;
-      } else {
-        const des = $('#pf-des').value.trim();
-        if (des.length < 2) return err('Please enter your designation.');
-        payload.designation = des;
+  /** The entry form: the student's details and a parent's email. No account is needed. */
+  $('#lg-form').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const v = (id) => $('#' + id).value.trim(), err = (m) => { const e = $('#login-error'); e.textContent = m; e.hidden = !m; return false; };
+    const email = v('lg-email').toLowerCase(), phone = cleanPhone(v('lg-phone'));
+    if (v('lg-name').length < 2) return err("Please enter the student's full name.");
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err("Please enter a valid email address for the parent or guardian.");
+    if (email !== v('lg-email2').toLowerCase()) return err('The two email addresses do not match.');
+    if (!phone) return err('Please enter a valid 10-digit mobile number for your parent or guardian.');
+    if (!$('#lg-grade').value) return err('Please choose your class.');
+    if (v('lg-school').length < 2) return err('Please enter your school name.');
+    err('');
+    const btn = $('#lg-go'); btn.disabled = true; btn.textContent = 'Please wait...';
+    try {
+      await sleep(Math.random() * 1500);   // a whole room entering at once: spread the first requests a little
+      let j = null;
+      for (let i = 0; i < 3 && !(j && (j.ok || j.code < 500)); i++) {
+        try { j = await post({ action: 'studentLogin', payload: { name: v('lg-name'), email: email, email2: v('lg-email2'), parent_phone: phone, school: v('lg-school'), grade: $('#lg-grade').value, join_code: v('lg-code') } }); } catch (e) { j = null; }
+        if (!(j && (j.ok || j.code < 500)) && i < 2) await sleep(1500 * (i + 1));
       }
-      err(''); ev.target.disabled = true;
-      try {
-        const r = await callAuth('saveProfile', payload);
-        Object.assign(user, r);
-        $('#who').textContent = user.name;
-        loadList();
-      } catch (e) { err(e.message); ev.target.disabled = false; }
-    };
-  }
-  $('#prof').onclick = () => showProfile(false);
+      if (!j) return err('Could not reach the server. Check your connection and try again in a few seconds.');
+      if (!j.ok) return err(j.error || 'Something went wrong. Please try again.');
+      token = j.data.token; sessionStorage.setItem('stoken', token); sessionStorage.setItem('joincode', j.data.join_code || '');
+      afterLogin();
+    } finally { btn.disabled = false; btn.textContent = 'Continue'; }
+  };
 
+  // ---------- profile (required once) ----------
+  const whoLabel = (u) => (u.designation || [u.grade ? (/^\d+$/.test(u.grade) ? 'Class ' + u.grade : u.grade) : '', u.school].filter(Boolean).join(', '));
+  /** Same rule as the server: an Indian mobile as 10 digits (+91, 91 or 0 in front is fine). */
+  const cleanPhone = (v) => {
+    let d = String(v || '').replace(/\D/g, '');
+    if (d.length === 12 && d.indexOf('91') === 0) d = d.slice(2); else if (d.length === 11 && d.charAt(0) === '0') d = d.slice(1);
+    return /^[6-9]\d{9}$/.test(d) ? d : '';
+  };
   $('#out').onclick = () => {
-    if (window.google) google.accounts.id.disableAutoSelect();
-    sessionStorage.removeItem('idtoken'); token = null; clearTimeout(listTimer); showLogin();
+    sessionStorage.removeItem('stoken'); sessionStorage.removeItem('joincode'); token = null; clearTimeout(listTimer); showLogin();
   };
 
   async function post(body) {
@@ -127,7 +114,7 @@
     return res.json();
   }
 
-  const RETRYABLE = ['whoami', 'myAssessments', 'saveProfile', 'getMyReport'];
+  const RETRYABLE = ['whoami', 'myAssessments', 'getMyReport'];
   async function callAuth(action, payload) {
     let j = null;
     const tries = RETRYABLE.indexOf(action) >= 0 ? 3 : 1;
@@ -138,7 +125,7 @@
     }
     if (!j) throw new Error('Could not reach the server. Check your connection. If many people are starting at once, wait 10 seconds and try again.');
     if (j.ok) return j.data;
-    if (j.code === 401) { sessionStorage.removeItem('idtoken'); token = null; showLogin('Your sign-in expired. Please sign in again.'); }
+    if (j.code === 401) { sessionStorage.removeItem('stoken'); token = null; showLogin('Your session ended. Please enter your details again.'); }
     const err = new Error(j.error || 'Something went wrong.'); err.code = j.code; throw err;
   }
 
@@ -221,7 +208,7 @@
       '<div class="fact"><b>' + a.section_names.length + '</b>Section' + (a.section_names.length === 1 ? '' : 's') + '</div></div>' +
       (a.instructions ? '<div class="panel"><h3>Instructions</h3><div class="pre">' + esc(a.instructions) + '</div></div>' : '') +
       '<div class="panel"><h3>Exam rules</h3><ul class="rules">' + rules.map((r) => '<li>' + esc(r) + '</li>').join('') + '</ul>' +
-      (needCode ? '<div class="field" style="max-width:18rem"><label for="in-code">Join code</label><input id="in-code" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Shown in your room"></div>' : '') +
+      (needCode ? '<div class="field" style="max-width:18rem"><label for="in-code">Join code</label><input id="in-code" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" value="' + esc(sessionStorage.getItem('joincode') || '') + '" placeholder="Shown in your room"></div>' : '') +
       (resume ? '<p><strong>You have an exam in progress. The clock has been running.</strong></p>'
         : '<label class="check"><input type="checkbox" id="in-agree"> I have read and understood these instructions.</label>') +
       '</div><p id="in-err" class="error" role="alert" hidden></p>' +
@@ -272,25 +259,30 @@
     if (r && r.server_now) { X.T.serverNow = r.server_now; X.T.perf = performance.now(); }
     if (r && r.deadline) X.T.deadline = r.deadline;
   }
-  const hasResp = (r) => (Array.isArray(r) ? r.length > 0 : String(r || '').trim() !== '');
+  const hasResp = (r) => (Array.isArray(r) ? r.length > 0 : r && typeof r === 'object' ? Object.keys(r).length > 0 : String(r || '').trim() !== '');
+  /** A grid counts as answered only when every row has a choice. */
+  const isDone = (q) => {
+    const r = X.A[q.id].resp;
+    if (isGrid(q)) { const n = (q.grid && q.grid.rows || []).length; return n > 0 && Object.keys(r).filter((k) => r[k] && r[k].v !== null && r[k].v !== undefined).length >= n; }
+    return hasResp(r);
+  };
   const curQ = () => X.sections[X.cur.s].questions[X.cur.i];
   const curA = () => X.A[curQ().id];
 
   function startExam(v, fs) {
     X.attempt_id = v.attempt_id; X.session_id = v.session_id; X.assessment_id = v.assessment.id;
     X.title = v.assessment.title; X.neg = Number(v.assessment.negative_marking) || 0; X.max = v.assessment.max_violations;
-    X.violations = v.violations || 0; X.sections = v.sections; X.fsUsed = fs; X.proctor = v.assessment.proctoring !== 'off'; X.finished = false; X.submitting = false;
+    X.violations = v.violations || 0; X.sections = v.sections; X.fsUsed = fs; X.proctor = v.assessment.proctoring !== 'off'; X.plain = !!v.assessment.plain; X.finished = false; X.submitting = false;
     X.T = { deadline: v.deadline, serverNow: v.server_now, perf: performance.now() };
     X.A = {};
     v.sections.forEach((s) => s.questions.forEach((q) => {
       const sv = v.answers[q.id];
       X.A[q.id] = sv
-        ? { resp: isObj(q) ? (Array.isArray(sv.response) ? sv.response : []) : String(sv.response || ''), marked: !!sv.marked, visited: true, spent: sv.time_spent || 0 }
-        : { resp: isObj(q) ? [] : '', marked: false, visited: false, spent: 0 };
+        ? { resp: isObj(q) ? (Array.isArray(sv.response) ? sv.response : []) : isGrid(q) ? (sv.response && typeof sv.response === 'object' && !Array.isArray(sv.response) ? sv.response : {}) : String(sv.response || ''), marked: !!sv.marked, visited: true, spent: sv.time_spent || 0 }
+        : { resp: isObj(q) ? [] : isGrid(q) ? {} : '', marked: false, visited: false, spent: 0 };
     }));
     sessionStorage.setItem('sess_' + X.assessment_id, JSON.stringify({ a: X.attempt_id, s: X.session_id }));
     SQ.items = []; SQ.busy = false; X.online = true; lastViolation = -99999;
-    try { google.accounts.id.cancel(); } catch (e) { /* ignore */ }
 
     X.active = true;
     show('s-exam');
@@ -330,14 +322,14 @@
   $('#b-save').onclick = () => advance();
   $('#b-mark').onclick = () => { curA().marked = !curA().marked; advance(); };
   $('#b-prev').onclick = () => { const p = prevPos(); if (p) go(p.s, p.i); };
-  $('#b-clear').onclick = () => { curA().resp = isObj(curQ()) ? [] : ''; drawAll(); scheduleSave(300); };
+  $('#b-clear').onclick = () => { curA().resp = isObj(curQ()) ? [] : isGrid(curQ()) ? {} : ''; drawAll(); scheduleSave(300); };
   $('#b-submit').onclick = () => confirmSubmit();
 
   // ---------- drawing ----------
   function stateOf(q) {
     const a = X.A[q.id];
     if (!a.visited) return 'nv';
-    const ans = hasResp(a.resp);
+    const ans = isDone(q);
     return a.marked ? (ans ? 'am' : 'm') : (ans ? 'a' : 'na');
   }
   const LBL = { nv: 'not visited', na: 'not answered', a: 'answered', m: 'marked for review', am: 'answered and marked for review' };
@@ -349,8 +341,8 @@
     a.visited = true; X.enteredAt = performance.now();
     const negTxt = isObj(q) && X.neg > 0 ? ' &middot; wrong answer: -' + (Math.round(q.marks * X.neg * 100) / 100) : '';
     let h = '<div class="qhead"><span>Question ' + (X.cur.i + 1) + ' of ' + sec.questions.length +
-      (LEVELS[q.difficulty] ? ' <span class="lvl lvl-' + q.difficulty + '">' + LEVELS[q.difficulty] + '</span>' : '') + '</span>' +
-      '<span class="muted">' + q.marks + ' mark' + (q.marks === 1 ? '' : 's') + negTxt + '</span></div>' +
+      (!X.plain && LEVELS[q.difficulty] ? ' <span class="lvl lvl-' + q.difficulty + '">' + LEVELS[q.difficulty] + '</span>' : '') + '</span>' +
+      (X.plain ? '' : '<span class="muted">' + q.marks + ' mark' + (q.marks === 1 ? '' : 's') + negTxt + '</span>') + '</div>' +
       '<div class="qtext">' + esc(q.text) + '</div>';
     if (q.image_url && /^https:\/\//i.test(q.image_url)) h += '<img class="qimg" alt="Figure for this question" src="' + esc(q.image_url) + '">';
     if (isObj(q)) {
@@ -358,9 +350,18 @@
       h += '<div class="qhint">' + (multi ? 'Select all correct answers.' : 'Select one answer.') + '</div>';
       h += q.options.map((o, idx) => '<label class="opt' + (a.resp.indexOf(o.key) >= 0 ? ' picked' : '') + '"><input type="' + (multi ? 'checkbox' : 'radio') + '" name="opt" value="' + esc(o.key) + '"' +
         (a.resp.indexOf(o.key) >= 0 ? ' checked' : '') + '><span class="ol">' + String.fromCharCode(65 + idx) + '</span><span class="ot">' + esc(o.text) + '</span></label>').join('');
+    } else if (isGrid(q)) {
+      const g = q.grid || { rows: [], cols: [], extra: '' };
+      h += '<div class="qhint">Select one option in each row.' + (g.extra ? ' Also tick the last box if you would like to learn more.' : '') + '</div>' +
+        '<div class="gridwrap"><table class="qgrid"><thead><tr><th scope="col"><span class="sr">Activity</span></th>' + g.cols.map((c) => '<th scope="col">' + esc(c) + '</th>').join('') + (g.extra ? '<th scope="col">' + esc(g.extra) + '</th>' : '') + '</tr></thead><tbody>' +
+        g.rows.map((label, r) => {
+          const cur = a.resp[String(r)] || {};
+          return '<tr><th scope="row">' + esc(label) + '</th>' + g.cols.map((c, ci) => '<td><label class="gcell"><input type="radio" name="g' + r + '" data-r="' + r + '" data-v="' + ci + '"' + (cur.v === ci ? ' checked' : '') + ' aria-label="' + esc(label + ': ' + c) + '"></label></td>').join('') +
+            (g.extra ? '<td><label class="gcell"><input type="checkbox" data-r="' + r + '" data-w="1"' + (cur.w ? ' checked' : '') + ' aria-label="' + esc(label + ': ' + g.extra) + '"></label></td>' : '') + '</tr>';
+        }).join('') + '</tbody></table></div>';
     } else {
       const code = q.type === 'pseudocode';
-      h += '<div class="qhint">' + (code ? 'Write your logic as pseudo-code. Exact syntax does not matter; clear steps do.' : 'Write your answer below.') + '</div>' +
+      h += '<div class="qhint">' + (q.type === 'text' ? 'Write one or two sentences.' : code ? 'Write your logic as pseudo-code. Exact syntax does not matter; clear steps do.' : 'Write your answer below.') + '</div>' +
         '<textarea class="answer-box' + (code ? ' code' : '') + '" id="ans" spellcheck="' + (code ? 'false' : 'true') + '" aria-label="Your answer"></textarea>' +
         '<div class="small muted" id="wc"></div>';
     }
@@ -375,6 +376,13 @@
         box.querySelectorAll('.opt').forEach((l) => l.classList.toggle('picked', l.querySelector('input').checked));
         drawPalette(); drawTabs(); scheduleSave(900);
       }));
+    } else if (isGrid(q)) {
+      box.querySelectorAll('.qgrid input').forEach((el) => (el.onchange = () => {
+        const k = el.dataset.r, cur = a.resp[k] || { v: null, w: false };
+        if (el.dataset.w) cur.w = el.checked; else cur.v = +el.dataset.v;
+        a.resp[k] = cur;
+        drawPalette(); drawTabs(); scheduleSave(900);
+      }));
     } else {
       const ta = $('#ans'); ta.value = a.resp;
       const wc = () => { const n = ta.value.trim() ? ta.value.trim().split(/\s+/).length : 0; $('#wc').textContent = n + ' word' + (n === 1 ? '' : 's'); };
@@ -387,12 +395,13 @@
       }
     }
     $('#b-mark').textContent = a.marked ? 'Unmark & next' : 'Mark for review & next';
+    $('#b-submit').textContent = X.plain ? 'Submit answers' : 'Submit exam';
     $('#b-prev').disabled = !prevPos();
   }
 
   function drawTabs() {
     $('#x-tabs').innerHTML = X.sections.map((s, i) => {
-      const done = s.questions.filter((q) => hasResp(X.A[q.id].resp)).length;
+      const done = s.questions.filter((q) => isDone(q)).length;
       return '<button class="tab" role="tab" aria-selected="' + (i === X.cur.s) + '" data-s="' + i + '">' + esc(s.name) + '<small>' + done + '/' + s.questions.length + '</small></button>';
     }).join('');
     document.querySelectorAll('#x-tabs .tab').forEach((b) => (b.onclick = () => { if (+b.dataset.s !== X.cur.s) go(+b.dataset.s, 0); }));
@@ -408,8 +417,8 @@
       '<div class="legend"><span><i class="sw a"></i>' + c.a + ' Answered</span><span><i class="sw na"></i>' + c.na + ' Not answered</span>' +
       '<span><i class="sw nv"></i>' + c.nv + ' Not visited</span><span><i class="sw m"></i>' + c.m + ' Marked</span>' +
       '<span style="grid-column:1/3"><i class="sw am"></i>' + c.am + ' Answered &amp; marked for review</span></div>' +
-      '<p class="pal-title">' + esc(sec.name) + '</p><p class="muted small" style="margin:-.3rem 0 .6rem">' + sec.questions.length + ' question' + (sec.questions.length === 1 ? '' : 's') + ', ' +
-      Math.round(sec.questions.reduce((t, q) => t + q.marks, 0) * 100) / 100 + ' marks</p><div class="palette">' + btns + '</div>';
+      '<p class="pal-title">' + esc(sec.name) + '</p><p class="muted small" style="margin:-.3rem 0 .6rem">' + sec.questions.length + ' question' + (sec.questions.length === 1 ? '' : 's') +
+      (X.plain ? '' : ', ' + Math.round(sec.questions.reduce((t, q) => t + q.marks, 0) * 100) / 100 + ' marks') + '</p><div class="palette">' + btns + '</div>';
     document.querySelectorAll('#x-side .pq').forEach((b) => (b.onclick = () => go(X.cur.s, +b.dataset.i)));
   }
 
@@ -494,7 +503,7 @@
       Object.keys(tot).forEach((k) => (tot[k] += c[k]));
       return '<tr><td>' + esc(s.name) + '</td><td>' + c.n + '</td><td>' + c.a + '</td><td>' + (c.n - c.a) + '</td><td>' + c.m + '</td></tr>';
     }).join('');
-    dialog('<h2>Submit your exam?</h2><table class="sum"><thead><tr><th>Section</th><th>Questions</th><th>Answered</th><th>Not answered</th><th>Marked</th></tr></thead><tbody>' + rows +
+    dialog('<h2>' + (X.plain ? 'Submit your answers?' : 'Submit your exam?') + '</h2><table class="sum"><thead><tr><th>Section</th><th>Questions</th><th>Answered</th><th>Not answered</th><th>Marked</th></tr></thead><tbody>' + rows +
       '<tr><td><strong>Total</strong></td><td>' + tot.n + '</td><td>' + tot.a + '</td><td>' + (tot.n - tot.a) + '</td><td>' + tot.m + '</td></tr></tbody></table>' +
       '<p>You cannot change your answers after submitting.</p>', [
       { label: 'Go back', onClick: closeDialog },
@@ -532,8 +541,8 @@
     exitFullscreen(); hideOverlay(); closeDialog();
     sessionStorage.removeItem('sess_' + X.assessment_id);
     const aid = X.assessment_id;
-    $('#s-done').innerHTML = '<div class="done-card"><h1>Exam submitted</h1><p>' + esc(DONE_MSG[reason] || DONE_MSG.candidate) + '</p>' +
-      '<p class="muted" id="done-status">Checking your report...</p>' +
+    $('#s-done').innerHTML = '<div class="done-card"><h1>' + (X.plain ? 'Answers submitted' : 'Exam submitted') + '</h1><p>' + esc(DONE_MSG[reason] || DONE_MSG.candidate) + '</p>' +
+      '<p class="muted" id="done-status">Checking for your report</p>' +
       '<button class="btn" id="done-back">Back to assessments</button></div>';
     show('s-done');
     $('#done-back').onclick = () => loadList();
@@ -542,7 +551,7 @@
       if (r && (r.state === 'full' || r.state === 'summary') && !$('#s-done').hidden) showReport(r);
       else if (el && !$('#s-done').hidden) el.textContent = r && r.state === 'processing'
         ? 'Your report is taking longer than usual. Open it from your assessments list in a minute.'
-        : 'Your report will be shared with you by your expert.';
+        : 'Your report will be shared by the UWR team.';
     });
   }
 
@@ -553,7 +562,7 @@
       let r;
       try { r = await callAuth('getMyReport', { assessment_id: aid }); } catch (e) { return null; }
       if (r.state !== 'processing') return r;
-      if (say) say('Preparing your report...');
+      if (say) say('Preparing your report');
       await sleep(2500);
     }
     return { state: 'processing' };
@@ -565,7 +574,7 @@
       '<div class="row" style="margin-bottom:1rem"><button class="btn" id="rp-back">Back to assessments</button><span class="grow"></span>' +
       '<button class="btn primary" id="rp-print">Download as PDF</button></div>' +
       window.Report.html(r.report) +
-      (r.state === 'summary' ? '' : '<p class="muted small" style="text-align:center;margin-top:1rem">Tip: in the print window choose "Save as PDF".</p>') + '</div>';
+      (r.state === 'summary' ? '' : '<p class="muted small" style="text-align:center;margin-top:1rem">In the print window, choose "Save as PDF".</p>') + '</div>';
     show('s-report');
     $('#rp-back').onclick = () => loadList();
     $('#rp-print').onclick = () => window.Report.print([r.report], 'My readiness report');
@@ -573,14 +582,14 @@
 
   async function openReport(a) {
     $('#s-report').innerHTML = '<div class="content" style="max-width:880px;margin:0 auto;padding:1.2rem 1rem"><button class="btn" id="rp-back">Back to assessments</button>' +
-      '<p class="muted" id="rp-msg" style="margin-top:1rem">Loading your report...</p></div>';
+      '<p class="muted" id="rp-msg" style="margin-top:1rem">Loading your report</p></div>';
     show('s-report');
     $('#rp-back').onclick = () => loadList();
     const r = await fetchReport(a.id, (m) => { const el = $('#rp-msg'); if (el) el.textContent = m; });
     if (r && (r.state === 'full' || r.state === 'summary')) { showReport(r); return; }
     const el = $('#rp-msg');
     if (el) el.textContent = r && r.state === 'processing' ? 'Your report is still being prepared. Please try again in a minute.'
-      : r ? 'Your report has not been shared yet. Your expert will share it with you.' : 'Could not load your report. Please try again.';
+      : r ? 'Your report has not been shared yet. The UWR team will share it with you.' : 'Could not load your report. Please try again.';
   }
 
   function lost(msg) {
@@ -644,4 +653,5 @@
     }
   });
   window.addEventListener('beforeunload', (e) => { if (X.active) { e.preventDefault(); e.returnValue = ''; } });
+  window.examInit();
 })();

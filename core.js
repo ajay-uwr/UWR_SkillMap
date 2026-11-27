@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 UWRAM Edu Solutions Private Limited (UWR India). All rights reserved.
+ * Proprietary and confidential. This software may not be copied, modified, distributed
+ * or used without written permission from UWRAM Edu Solutions Private Limited.
+ */
 /* Core: auth, API client, router, modal, toast, helpers */
 (function () {
   const cfg = window.APP_CONFIG || {};
@@ -52,8 +57,9 @@
     open(o) {
       dismissable = o.dismissable !== false;
       $('#modal-title').textContent = o.title || '';
-      const body = $('#modal-body');
-      body.innerHTML = '';
+      // Use a fresh body every time. The same element is reused otherwise, and listeners added by an earlier window pile up.
+      const old = $('#modal-body'), body = old.cloneNode(false);
+      old.replaceWith(body);
       if (typeof o.body === 'string') body.innerHTML = o.body; else if (o.body) body.appendChild(o.body);
       const foot = $('#modal-foot');
       foot.innerHTML = '';
