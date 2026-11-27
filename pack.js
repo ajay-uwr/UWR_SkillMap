@@ -13,6 +13,7 @@
  *   Guidance         what to say and do for each area and band (optional)
  *   Profile_Items    the experience grid rows and the open goal question (optional)
  *   Check_Test*      sample answer sets with the expected results, used for the acceptance test (optional)
+ *   Assessment       settings: Title, Description, Duration (minutes), Shuffle options, Result visibility, Join code, Instructions (optional)
  * Anything optional that is missing simply switches that part of the report off.
  */
 (function () {
@@ -151,9 +152,29 @@
       snapshot: 'This is a snapshot of today. It shows what you can learn next. It is not a pass or fail.', bandNote: 'Emerging = just starting, Developing = growing, Strong = clearly visible.' };
     if (pvc.a) model.pvc = pvc;
     const minutes = totalSeconds ? Math.round(totalSeconds / 60) : 30;
-    return { pack: { name: name, version: version || '1', questions: questions, model: model, tests: tests,
+    const out = { pack: { name: name, version: version || '1', questions: questions, model: model, tests: tests,
       assessment: { title: name, duration_min: minutes, shuffle_questions: false, shuffle_options: shufAll ? shufYes * 2 >= shufAll : true, negative_marking: 0, pass_mark: 0, proctoring: 'off', open_enrollment: true, join_code: '',
         result_visibility: 'manual', description: name, instructions: '', sections: sections } }, warnings: warnings };
+    applySettings(XLSX, wb, out);
+    return out;
+  }
+
+  /** The optional Assessment sheet: settings typed into the workbook, so nothing has to be typed in after loading. */
+  function applySettings(XLSX, wb, out) {
+    const r = rows(XLSX, wb, /^assessment$/i);
+    if (!r) return;
+    const kv = {};
+    r.forEach((row) => { const k = low(row[0]); if (k && row[1] !== null && row[1] !== undefined && S(row[1]) !== '') kv[k] = row[1]; });
+    const get = (...names) => { for (const n of names) { const k = Object.keys(kv).filter((x) => x.indexOf(n) === 0)[0]; if (k) return kv[k]; } return undefined; };
+    const a = out.pack.assessment, title = get('title'), desc = get('description'), dur = N(get('duration')), shuf = get('shuffle'), vis = low(get('result visibility', 'report visibility', 'visibility')), code = get('join code'), ins = get('instructions');
+    if (title) { a.title = S(title); out.pack.name = S(title); }
+    if (desc) a.description = S(desc);
+    if (dur && dur > 0) a.duration_min = dur;
+    if (shuf !== undefined) a.shuffle_options = /^(y|true|1)/i.test(S(shuf));
+    if (vis) a.result_visibility = /instant|full/.test(vis) ? 'instant' : /summary|score and level/.test(vis) ? 'summary' : 'manual';
+    if (code) a.join_code = S(code).toUpperCase();
+    if (ins) a.instructions = String(ins).replace(/\r\n?/g, '\n').trim();
+    if (!ins) out.warnings.push('The Assessment sheet has no instructions: type them in after loading.');
   }
 
   /** One Check_Test sheet: the answers entered, and the result every row is expected to show. */
